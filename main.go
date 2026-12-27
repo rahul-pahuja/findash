@@ -2,11 +2,15 @@ package main
 
 import (
 	"embed"
+	"fmt"
 	"io/fs"
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"time"
 
 	"financial-dashboard/api"
 	"financial-dashboard/store"
@@ -14,6 +18,22 @@ import (
 
 //go:embed frontend/dist/*
 var embeddedFrontend embed.FS
+
+func openApp(url string) {
+	switch runtime.GOOS {
+	case "windows":
+		// Launches Edge in standalone frameless app mode (looks like a native desktop app)
+		if err := exec.Command("cmd", "/c", "start", "msedge", "--app="+url).Start(); err == nil {
+			return
+		}
+		// Fallback to default browser
+		_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
+	case "darwin":
+		_ = exec.Command("open", url).Start()
+	default:
+		_ = exec.Command("xdg-open", url).Start()
+	}
+}
 
 func main() {
 	port := envOr("FINDASH_PORT", "8080")
@@ -32,7 +52,22 @@ func main() {
 	api.Register(mux, api.NewHandler(dataPath), staticFS)
 
 	addr := ":" + port
-	log.Printf("findash running at http://localhost%s", addr)
+	url := "http://localhost" + addr
+
+	fmt.Println("==================================================")
+	fmt.Println("       Wealth Plan & Financial Dashboard          ")
+	fmt.Println("==================================================")
+	fmt.Printf(" App running at: %s\n", url)
+	fmt.Println(" Data file:      " + dataPath)
+	fmt.Println(" (Close this window when done to quit the app)   ")
+	fmt.Println("==================================================")
+
+	// Automatically open the app window on launch
+	go func() {
+		time.Sleep(350 * time.Millisecond)
+		openApp(url)
+	}()
+
 	if err := http.ListenAndServe(addr, withCORS(mux)); err != nil {
 		log.Fatal(err)
 	}
