@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { DataResponse, Entry, RangeKey } from "../lib/types";
+import type { DataResponse, RangeKey, Snapshot } from "../lib/types";
 import { formatCompactCurrency, formatDateLabel, formatLakhsPerMonth, formatSigned } from "../utils/format";
 import { getPeakDrawdown, getRegularCapitalPace, getSnapshotTotals } from "../utils/insights";
 import { estimateMonthYear, goalStatus, pickNextGoal, projectedMonths, requiredMonthlyAmount, type GoalStatus } from "../utils/goalProjection";
@@ -12,7 +12,7 @@ interface Props {
   masked: boolean;
   themeMode: "light" | "dark";
   onOpenHistory: () => void;
-  onEdit: (entry: Entry) => void;
+  onEdit: (entry: Snapshot) => void;
   chartRange: RangeKey;
   onChartRangeChange: (range: RangeKey) => void;
   onOpenPlan: () => void;
@@ -33,7 +33,7 @@ function marketMoveClause(marketMovement: number, hardCapitalChange: number, mas
 }
 
 export function Dashboard({ response, masked, themeMode, onOpenHistory, onEdit, chartRange, onChartRangeChange, onOpenPlan }: Props) {
-  const entries = [...response.dataset.entries].sort((a, b) => a.date.localeCompare(b.date));
+  const entries = [...response.dataset.snapshots].sort((a, b) => a.date.localeCompare(b.date));
   const latest = entries[entries.length - 1];
   const previous = entries[entries.length - 2];
   if (!latest) return <div className="page-empty-state"><h2>Your wealth story starts here.</h2><p>Add your first snapshot to see your net worth and history.</p></div>;
@@ -42,12 +42,12 @@ export function Dashboard({ response, masked, themeMode, onOpenHistory, onEdit, 
   const priorTotals = previous ? getSnapshotTotals(previous) : null;
   const change = priorTotals ? totals.netWorth - priorTotals.netWorth : null;
   const drawdown = getPeakDrawdown(entries);
-  const latestDerived = response.derived[latest.id];
+  const latestDerived = response.derived[latest.date];
   const marketPortfolio = latestDerived?.marketExposure ?? totals.marketValue;
-  const nextGoal = pickNextGoal(response.dataset.goals, totals.netWorth);
+  const nextGoal = pickNextGoal(response.dataset.plan.goals, totals.netWorth);
   const goalProgress = nextGoal ? Math.min(100, Math.max(0, totals.netWorth / nextGoal.targetAmount * 100)) : 0;
   const capitalPace = getRegularCapitalPace(entries, 6);
-  const expectedReturn = response.dataset.settings.expectedMarketReturn;
+  const expectedReturn = response.dataset.plan.expectedMarketReturn;
 
   // Milestone tile projection: pace plus expected return against the goal's target date.
   const projectedMonthsValue = nextGoal && capitalPace && expectedReturn !== null
@@ -103,7 +103,7 @@ export function Dashboard({ response, masked, themeMode, onOpenHistory, onEdit, 
         <Metric label="Hard capital" value={<CompactCurrency value={totals.hardCapital} masked={masked} />} hint="Balances + invested principal" />
         <Metric label="Market portfolio" value={<CompactCurrency value={marketPortfolio} masked={masked} />} hint="Current market value" />
         <Metric label="Unrealized gain" value={<CompactCurrency value={totals.unrealizedGain} masked={masked} />} hint="Value less principal" tone={totals.unrealizedGain < 0 ? "negative" : "positive"} />
-        <Metric label="Cash buffer" value={<CompactCurrency value={totals.liquidBuffer} masked={masked} />} hint="Bank + Sodexo" />
+        <Metric label="Cash buffer" value={<CompactCurrency value={totals.liquidBuffer} masked={masked} />} hint="Bank + benefit cards" />
       </section>
       <Charts response={response} dataset={response.dataset} masked={masked} themeMode={themeMode} chartRange={chartRange} onChartRangeChange={onChartRangeChange} />
 

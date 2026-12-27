@@ -3,48 +3,57 @@ export type RangeKey = "1M" | "3M" | "6M" | "1Y" | "3Y" | "5Y" | "ALL";
 export type LandingPageKey = "dashboard" | "snapshots" | "analytics-overview" | "plan";
 export type AppearancePreference = "light" | "dark" | "auto";
 export type NumberFormatPreference = "indian" | "international";
+export type RsuVestCadence = "monthly" | "quarterly" | "annual";
+export type EmploymentType = "salaried" | "self";
 
 export type NullableNumber = number | null;
 
-export interface Dataset {
-  schemaVersion: number;
-  entries: Entry[];
-  meta: Meta;
-  incomeHistory: EffectiveDatedAmount[];
-  expenseHistory: EffectiveDatedAmount[];
-  goals: Goal[];
-  settings: UserSettings;
-  equityProfile?: EquityProfile;
-  preferences?: DatasetPreferences;
+export interface Meta {
+  currency: string;
+  created: string;
+  lastUpdated: string;
 }
 
-export type RsuVestCadence = "monthly" | "quarterly" | "annual";
-export type EmploymentType = "salaried" | "self";
+export interface MarketAsset {
+  invested: number;
+  current: number;
+}
+
+export interface OneOff {
+  id: string;
+  type: "inflow" | "outflow";
+  amount: number;
+  label: string;
+}
+
+export interface Snapshot {
+  date: string;
+  cash: { bank: number; benefitCard: number };
+  fixed: { cashWallet: number; fd: number };
+  investments: Record<string, MarketAsset>;
+  oneOffs?: OneOff[];
+  note?: string;
+}
+
+export interface CompensationEntry {
+  from: string;
+  annualBase?: number;
+  annualBonus?: number;
+  monthlyTakeHome?: number;
+  note?: string;
+}
 
 export interface EsppPlan {
   enabled: boolean;
   percentOfBase: number;
   discountPercent: number;
-  offeringPeriodMonths: number;
+  offeringMonths: number;
   startDate?: string;
-}
-
-export interface CompanyRecord {
-  id: string;
-  name: string;
-  startDate: string;
-  endDate?: string;
-  annualBaseSalary?: number;
-  annualBonus?: number;
-  hasRsu?: boolean;
-  hasEspp?: boolean;
-  espp?: EsppPlan;
 }
 
 export interface RsuGrant {
   id: string;
   label: string;
-  company?: string;
   grantDate: string;
   totalValue: number;
   cliffMonths: number;
@@ -53,42 +62,25 @@ export interface RsuGrant {
   totalMonths: number;
 }
 
-export interface EquityProfile {
-  employmentType?: EmploymentType;
-  companies?: CompanyRecord[];
+export interface RoleRecord {
+  id: string;
+  name: string;
+  kind: "company" | "self";
+  startDate: string;
+  endDate?: string;
+  compensation?: CompensationEntry[];
+  espp?: EsppPlan;
   rsuGrants?: RsuGrant[];
 }
 
-export interface DatasetPreferences {
-  version: 2;
-  notifications?: {
-    dismissedGoalPromptAt?: string;
-    snoozedGoalPromptUntil?: string;
-    dismissedGapMonth?: string;
-  };
+export interface Career {
+  status: EmploymentType;
+  roles: RoleRecord[];
 }
 
-export interface UserSettings {
-  profileName: string;
-  appearance: AppearancePreference;
-  numberFormat: NumberFormatPreference;
-  defaultLandingPage: LandingPageKey;
-  hideAmountsByDefault: boolean;
-  autoHideOnBlur: boolean;
-  reminderDayOfMonth: number;
-  expectedMarketReturn: number | null;
-  showZeroReturnScenario: boolean;
-  emergencyFundTargetMonths: number;
-  includeUpcomingEquity?: boolean;
-  rsuTaxPercent?: number;
-  esppTaxPercent?: number;
-  rsuAnnualReturn?: number;
-  esppAnnualReturn?: number;
-}
-
-export interface EffectiveDatedAmount {
+export interface ExpenseEntry {
   from: string;
-  monthlyAmount: number;
+  amount: number;
 }
 
 export interface Goal {
@@ -101,32 +93,57 @@ export interface Goal {
   updatedAt: string;
 }
 
-export interface OneOff {
-  id: string;
-  type: "inflow" | "outflow";
-  amount: number;
-  label: string;
+export interface Plan {
+  monthlyExpenses: ExpenseEntry[];
+  emergencyFundMonths: number;
+  expectedMarketReturn: number | null;
+  showZeroReturnScenario: boolean;
+  includeUpcomingEquity?: boolean;
+  rsuTaxPercent?: number;
+  esppTaxPercent?: number;
+  rsuAnnualReturn?: number;
+  esppAnnualReturn?: number;
+  goals: Goal[];
 }
 
-export interface Meta {
-  currency: string;
-  created: string;
-  lastUpdated: string;
+export interface TourState {
+  version: number;
+  status: "pending" | "in_progress" | "completed" | "skipped";
+  lastStepIndex: number;
+  completedAt?: string;
+  skippedAt?: string;
+  snoozedUntil?: string;
 }
 
-export interface Entry {
-  id: string;
-  date: string;
-  liquid: { bank: number; sodexo: number };
-  hardAssets: { stocksWallet: number; fd: number };
-  marketAssets: Record<string, MarketAsset>;
-  oneOffs: OneOff[];
-  expensesNote: string;
+export interface BackupMeta {
+  lastExportedAt?: string;
+  dismissedReminderAt?: string;
 }
 
-export interface MarketAsset {
-  invested: number;
-  current: number;
+export interface NotificationPreferences {
+  dismissedGoalPromptAt?: string;
+  snoozedGoalPromptUntil?: string;
+  dismissedGapMonth?: string;
+}
+
+export interface Preferences {
+  profileName: string;
+  appearance: AppearancePreference;
+  numberFormat: NumberFormatPreference;
+  defaultLandingPage: LandingPageKey;
+  hideAmountsByDefault: boolean;
+  autoHideOnBlur: boolean;
+  reminderDayOfMonth: number;
+  notifications?: NotificationPreferences;
+}
+
+export interface Dataset {
+  schemaVersion: number;
+  meta: Meta;
+  snapshots: Snapshot[];
+  career: Career;
+  plan: Plan;
+  preferences: Preferences;
 }
 
 export interface DerivedMetric {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addMonthsClamped, computeEsppProjection, generateGrantSchedule, getCurrentCompany, summarizeRsuGrants } from "./equitySchedule.ts";
+import { addMonthsClamped, computeEsppProjection, generateGrantSchedule, getCurrentRole, summarizeRsuForCareer } from "./equitySchedule.ts";
 import { getVisibleMarketAssets } from "./config.ts";
 
 test("addMonthsClamped clamps month-end dates safely", () => {
@@ -20,8 +20,7 @@ test("1-year cliff followed by monthly vesting partitions past and future", () =
     vestCadence: "monthly",
     totalMonths: 48
   };
-  const summary = summarizeRsuGrants([grant], "2025-06-15", "Acme Corp");
-  // Cliff (2025-04-01) = 400k + 2 monthly vests (2025-05-01, 2025-06-01)
+  const summary = summarizeRsuForCareer([{ id: "r1", name: "Acme Corp", kind: "company", startDate: "2024-04-01", rsuGrants: [grant] }], "2025-06-15");
   assert.equal(summary.events.length, 37);
   assert.equal(summary.pastEvents.length, 3);
   assert.equal(summary.upcomingEvents.length, 34);
@@ -65,31 +64,43 @@ test("1-year cliff followed by quarterly and annual vesting", () => {
   assert.equal(annual[3].date, "2028-01-01");
 });
 
-test("past company endDate stops RSU vesting and ESPP projections", () => {
-  const companies = [
-    { id: "c-old", name: "Old Co", startDate: "2022-01-01", endDate: "2024-06-30", annualBaseSalary: 2400000, hasRsu: true, hasEspp: true, espp: { enabled: true, percentOfBase: 10, discountPercent: 15, offeringPeriodMonths: 6, startDate: "2022-01-01" } },
-    { id: "c-now", name: "New Co", startDate: "2024-07-01", annualBaseSalary: 3600000, annualBonus: 500000 }
+test("past role endDate stops RSU vesting and ESPP projections", () => {
+  const roles = [
+    {
+      id: "c-old",
+      name: "Old Co",
+      kind: "company",
+      startDate: "2022-01-01",
+      endDate: "2024-06-30",
+      compensation: [{ from: "2022-01-01", annualBase: 2400000 }],
+      espp: { enabled: true, percentOfBase: 10, discountPercent: 15, offeringMonths: 6, startDate: "2022-01-01" },
+      rsuGrants: [{
+        id: "g-old",
+        label: "Old grant",
+        grantDate: "2022-01-01",
+        totalValue: 1000000,
+        cliffMonths: 12,
+        cliffPercent: 25,
+        vestCadence: "annual",
+        totalMonths: 48
+      }]
+    },
+    {
+      id: "c-now",
+      name: "New Co",
+      kind: "company",
+      startDate: "2024-07-01",
+      compensation: [{ from: "2024-07-01", annualBase: 3600000, annualBonus: 500000 }]
+    }
   ];
-  assert.equal(getCurrentCompany({ companies })?.id, "c-now");
+  assert.equal(getCurrentRole({ status: "salaried", roles })?.id, "c-now");
 
-  const grantEvents = generateGrantSchedule({
-    id: "g-old",
-    label: "Old grant",
-    company: "Old Co",
-    grantDate: "2022-01-01",
-    totalValue: 1000000,
-    cliffMonths: 12,
-    cliffPercent: 25,
-    vestCadence: "annual",
-    totalMonths: 48
-  }, "2026-01-01", "New Co", companies);
-  // Only 2023-01-01 and 2024-01-01 vested before 2024-06-30 exit.
-  assert.equal(grantEvents.length, 2);
-  assert.equal(grantEvents[1].date, "2024-01-01");
+  const summary = summarizeRsuForCareer(roles, "2026-01-01");
+  assert.equal(summary.events.length, 2);
+  assert.equal(summary.events[1].date, "2024-01-01");
 
-  const espp = computeEsppProjection(companies[0], "2026-01-01");
+  const espp = computeEsppProjection(roles[0], "2026-01-01");
   assert.ok(espp);
-  // 2022-07-01, 2023-01-01, 2023-07-01, 2024-01-01 completed before exit; no nextPurchaseDate.
   assert.equal(espp.completedPeriods, 4);
   assert.equal(espp.nextPurchaseDate, null);
 });
@@ -98,14 +109,14 @@ test("computeEsppProjection uses d/(100-d) pre-tax discount gain", () => {
   const projection = computeEsppProjection({
     id: "c1",
     name: "Acme Corp",
+    kind: "company",
     startDate: "2024-07-01",
-    annualBaseSalary: 3600000,
-    hasEspp: true,
+    compensation: [{ from: "2024-07-01", annualBase: 3600000 }],
     espp: {
       enabled: true,
       percentOfBase: 10,
       discountPercent: 15,
-      offeringPeriodMonths: 6,
+      offeringMonths: 6,
       startDate: "2024-07-01"
     }
   }, "2025-08-01");
@@ -119,19 +130,28 @@ test("computeEsppProjection uses d/(100-d) pre-tax discount gain", () => {
   assert.equal(projection.nextPurchaseDate, "2026-01-01");
 });
 
-test("getVisibleMarketAssets gates RSU and ESPP on profile or non-zero snapshot data", () => {
-  const emptyEntries = [{ id: "2025-01-31", date: "2025-01-31", liquid: { bank: 0, sodexo: 0 }, hardAssets: { stocksWallet: 0, fd: 0 }, marketAssets: {}, oneOffs: [], expensesNote: "" }];
+test("getVisibleMarketAssets gates RSU and ESPP on career roles or non-zero snapshot data", () => {
+  const emptySnapshots = [{ date: "2025-01-31", cash: { bank: 0, benefitCard: 0 }, fixed: { cashWallet: 0, fd: 0 }, investments: {} }];
   assert.deepEqual(
-    getVisibleMarketAssets(emptyEntries, { employmentType: "self" }).map((a) => a.key),
+    getVisibleMarketAssets(emptySnapshots, { status: "self", roles: [] }).map((a) => a.key),
     ["mutualFunds", "nps", "stockMarket", "crypto"]
   );
   assert.deepEqual(
-    getVisibleMarketAssets(emptyEntries, { employmentType: "salaried", companies: [{ id: "c1", name: "Co", startDate: "2024-01-01", hasRsu: true }] }).map((a) => a.key),
+    getVisibleMarketAssets(emptySnapshots, {
+      status: "salaried",
+      roles: [{
+        id: "c1",
+        name: "Co",
+        kind: "company",
+        startDate: "2024-01-01",
+        rsuGrants: [{ id: "g1", label: "Init", grantDate: "2024-01-01", totalValue: 100000, cliffMonths: 12, cliffPercent: 25, vestCadence: "annual", totalMonths: 48 }]
+      }]
+    }).map((a) => a.key),
     ["mutualFunds", "nps", "stockMarket", "crypto", "rsu"]
   );
-  const withEsppBalance = [{ ...emptyEntries[0], marketAssets: { espp: { invested: 1000, current: 1200 } } }];
+  const withEsppBalance = [{ ...emptySnapshots[0], investments: { espp: { invested: 1000, current: 1200 } } }];
   assert.deepEqual(
-    getVisibleMarketAssets(withEsppBalance, { employmentType: "self" }).map((a) => a.key),
+    getVisibleMarketAssets(withEsppBalance, { status: "self", roles: [] }).map((a) => a.key),
     ["mutualFunds", "nps", "stockMarket", "crypto", "espp"]
   );
 });

@@ -1,11 +1,11 @@
-import type { CompanyRecord, EquityProfile, RsuGrant, RsuVestCadence } from "../lib/types";
+import type { Career, RoleRecord, RsuGrant, RsuVestCadence } from "../lib/types";
 
 export interface VestEvent {
   date: string;
   amount: number;
   grantId: string;
   grantLabel: string;
-  company: string;
+  roleName: string;
   isCliff: boolean;
   isPast: boolean;
 }
@@ -22,7 +22,7 @@ export interface RsuScheduleSummary {
 
 export interface EsppProjection {
   enabled: boolean;
-  companyName: string;
+  roleName: string;
   monthlyContribution: number;
   annualContribution: number;
   perOfferingContribution: number;
@@ -49,15 +49,28 @@ export function addMonthsClamped(date: string, monthsToAdd: number): string {
   return `${targetYear}-${String(targetMonth).padStart(2, "0")}-${String(clampedDay).padStart(2, "0")}`;
 }
 
-export function getCurrentCompany(profile: EquityProfile | undefined): CompanyRecord | null {
-  const current = (profile?.companies ?? [])
-    .filter((company) => !company.endDate)
+export function getLatestComp(role: RoleRecord): { annualBase: number; annualBonus: number; monthlyTakeHome: number } {
+  const sorted = [...(role.compensation ?? [])].sort((a, b) => a.from.localeCompare(b.from));
+  let annualBase = 0;
+  let annualBonus = 0;
+  let monthlyTakeHome = 0;
+  for (const item of sorted) {
+    if ((item.annualBase ?? 0) > 0) annualBase = item.annualBase!;
+    if ((item.annualBonus ?? 0) > 0) annualBonus = item.annualBonus!;
+    if ((item.monthlyTakeHome ?? 0) > 0) monthlyTakeHome = item.monthlyTakeHome!;
+  }
+  return { annualBase, annualBonus, monthlyTakeHome };
+}
+
+export function getCurrentRole(career: Career | undefined): RoleRecord | null {
+  const current = (career?.roles ?? [])
+    .filter((role) => role.kind === "company" && !role.endDate)
     .sort((a, b) => b.startDate.localeCompare(a.startDate));
   return current[0] ?? null;
 }
 
-export function sortCompaniesNewestFirst(companies: CompanyRecord[] | undefined): CompanyRecord[] {
-  return [...(companies ?? [])].sort((a, b) => {
+export function sortRolesNewestFirst(roles: RoleRecord[] | undefined): RoleRecord[] {
+  return [...(roles ?? [])].sort((a, b) => {
     const aCurrent = !a.endDate ? 1 : 0;
     const bCurrent = !b.endDate ? 1 : 0;
     if (aCurrent !== bCurrent) return bCurrent - aCurrent;
@@ -65,22 +78,13 @@ export function sortCompaniesNewestFirst(companies: CompanyRecord[] | undefined)
   });
 }
 
-function findCompanyEndDate(companyName: string, companies?: CompanyRecord[]): string | undefined {
-  if (!companyName || !companies?.length) return undefined;
-  const key = companyName.trim().toLowerCase();
-  const match = companies.find((company) => company.name.trim().toLowerCase() === key && Boolean(company.endDate));
-  return match?.endDate;
-}
-
 export function generateGrantSchedule(
   grant: RsuGrant,
   asOfDate: string,
-  defaultCompany = "",
-  companies?: CompanyRecord[]
+  roleName = "",
+  roleEndDate?: string
 ): VestEvent[] {
   if (!grant.grantDate || grant.totalValue <= 0 || grant.totalMonths <= 0) return [];
-  const company = grant.company?.trim() || defaultCompany.trim();
-  const endDate = findCompanyEndDate(company, companies);
   const events: VestEvent[] = [];
 
   const cliffMonths = Math.max(0, Math.min(grant.cliffMonths, grant.totalMonths));
@@ -90,13 +94,13 @@ export function generateGrantSchedule(
 
   if (hasCliff) {
     const date = addMonthsClamped(grant.grantDate, cliffMonths);
-    if (!endDate || date <= endDate) {
+    if (!roleEndDate || date <= roleEndDate) {
       events.push({
         date,
         amount: cliffAmount,
         grantId: grant.id,
         grantLabel: grant.label,
-        company,
+        roleName,
         isCliff: true,
         isPast: date <= asOfDate
       });
@@ -112,13 +116,13 @@ export function generateGrantSchedule(
     const perVest = remainingAmount / count;
     for (let i = 1; i <= count; i += 1) {
       const date = addMonthsClamped(grant.grantDate, cliffMonths + step * i);
-      if (endDate && date > endDate) break;
+      if (roleEndDate && date > roleEndDate) break;
       events.push({
         date,
         amount: perVest,
         grantId: grant.id,
         grantLabel: grant.label,
-        company,
+        roleName,
         isCliff: false,
         isPast: date <= asOfDate
       });
@@ -128,14 +132,16 @@ export function generateGrantSchedule(
   return events.sort((a, b) => a.date.localeCompare(b.date) || a.grantLabel.localeCompare(b.grantLabel));
 }
 
-export function summarizeRsuGrants(
-  grants: RsuGrant[] | undefined,
-  asOfDate: string,
-  defaultCompany = "",
-  companies?: CompanyRecord[]
+export function summarizeRsuForCareer(
+  roles: RoleRecord[] | undefined,
+  asOfDate: string
 ): RsuScheduleSummary {
-  const events = (grants ?? [])
-    .flatMap((grant) => generateGrantSchedule(grant, asOfDate, defaultCompany, companies))
+  const events = (roles ?? [])
+    .flatMap((role) =>
+      (role.rsuGrants ?? []).flatMap((grant) =>
+        generateGrantSchedule(grant, asOfDate, role.name, role.endDate)
+      )
+    )
     .sort((a, b) => a.date.localeCompare(b.date) || a.grantLabel.localeCompare(b.grantLabel));
 
   const pastEvents = events.filter((event) => event.isPast);
@@ -155,14 +161,14 @@ export function summarizeRsuGrants(
   };
 }
 
-export function computeEsppProjection(company: CompanyRecord | null | undefined, asOfDate: string): EsppProjection | null {
-  const espp = company?.espp;
-  if (!company || !espp || !espp.enabled) return null;
+export function computeEsppProjection(role: RoleRecord | null | undefined, asOfDate: string): EsppProjection | null {
+  const espp = role?.espp;
+  if (!role || !espp || !espp.enabled) return null;
 
-  const base = company.annualBaseSalary ?? 0;
+  const base = getLatestComp(role).annualBase;
   const percent = Math.max(0, Math.min(espp.percentOfBase, 100));
   const discount = Math.max(0, Math.min(espp.discountPercent, 99.99));
-  const periodMonths = espp.offeringPeriodMonths > 0 ? espp.offeringPeriodMonths : 6;
+  const periodMonths = espp.offeringMonths > 0 ? espp.offeringMonths : 6;
 
   const annualContribution = base * (percent / 100);
   const monthlyContribution = annualContribution / 12;
@@ -172,7 +178,7 @@ export function computeEsppProjection(company: CompanyRecord | null | undefined,
   const discountGainPerOffering = perOfferingContribution * discountFactor;
   const annualDiscountGain = annualContribution * discountFactor;
 
-  const cutoff = company.endDate && company.endDate < asOfDate ? company.endDate : asOfDate;
+  const cutoff = role.endDate && role.endDate < asOfDate ? role.endDate : asOfDate;
   let completedPeriods = 0;
   let nextPurchaseDate: string | null = null;
   if (espp.startDate && /^\d{4}-\d{2}-\d{2}$/.test(espp.startDate)) {
@@ -181,7 +187,7 @@ export function computeEsppProjection(company: CompanyRecord | null | undefined,
       if (purchaseDate <= cutoff) {
         completedPeriods += 1;
       } else {
-        if (!company.endDate) nextPurchaseDate = purchaseDate;
+        if (!role.endDate) nextPurchaseDate = purchaseDate;
         break;
       }
     }
@@ -189,7 +195,7 @@ export function computeEsppProjection(company: CompanyRecord | null | undefined,
 
   return {
     enabled: true,
-    companyName: company.name,
+    roleName: role.name,
     monthlyContribution,
     annualContribution,
     perOfferingContribution,

@@ -1,7 +1,7 @@
 import type { ChartData, ChartOptions, Plugin } from "chart.js";
 import { Chart as ChartJS, registerables } from "chart.js";
 import { Chart } from "react-chartjs-2";
-import type { DataResponse, Entry, XirrResponse } from "../lib/types";
+import type { DataResponse, Snapshot, XirrResponse } from "../lib/types";
 import type { AnalyticsPeriod } from "../utils/router";
 import { analyticsPeriodLabel } from "../utils/router";
 import { InfoTooltip } from "./InfoTooltip";
@@ -32,8 +32,8 @@ export function AnalyticsDashboard({ response, returns, returnsLoading, masked, 
   const dataset = response?.dataset;
   const assetColors = getAssetPalette(themeMode);
   const liquidityColors = getLiquidityPalette(themeMode);
-  const allEntries = dataset ? [...dataset.entries].sort((a, b) => a.date.localeCompare(b.date)) : [];
-  const visibleAssets = getVisibleMarketAssets(allEntries, dataset?.equityProfile);
+  const allEntries = dataset ? [...dataset.snapshots].sort((a, b) => a.date.localeCompare(b.date)) : [];
+  const visibleAssets = getVisibleMarketAssets(allEntries, dataset?.career);
   const visibleAssetKeys = visibleAssets.map((asset) => asset.key);
   const period = selectPeriod(allEntries, selectedPeriod);
   const entries = period.entries;
@@ -51,11 +51,11 @@ export function AnalyticsDashboard({ response, returns, returnsLoading, masked, 
   const netWorthColor = themeMode === "dark" ? "#91A3FF" : "#2447F5";
   const marketFill = themeMode === "dark" ? "rgba(104,120,179,.28)" : "rgba(184,196,255,.55)";
   const liquidity = latest ? [
-    { key: "bank", label: "Bank balance", value: latest.liquid?.bank ?? 0, color: liquidityColors.bank },
-    { key: "sodexo", label: "Sodexo / other cash", value: latest.liquid?.sodexo ?? 0, color: liquidityColors.sodexo },
-    { key: "fd", label: "Fixed deposit", value: latest.hardAssets?.fd ?? 0, color: liquidityColors.fd },
-    { key: "stocksWallet", label: "Stocks wallet", value: latest.hardAssets?.stocksWallet ?? 0, color: liquidityColors.stocksWallet }
-  ] : [];
+    { key: "bank", label: "Bank balance", value: latest.cash?.bank ?? 0, color: liquidityColors.bank },
+    { key: "benefitCard", label: "Meal / benefit card", value: latest.cash?.benefitCard ?? 0, color: liquidityColors.benefitCard },
+    { key: "fd", label: "Fixed deposit", value: latest.fixed?.fd ?? 0, color: liquidityColors.fd },
+    { key: "cashWallet", label: "Cash wallet", value: latest.fixed?.cashWallet ?? 0, color: liquidityColors.cashWallet }
+  ].filter((item) => item.key === "bank" || item.key === "fd" || item.value > 0) : [];
   const availableLiquidity = liquidity.reduce((sum, item) => sum + item.value, 0);
   const chartLabel = themeMode === "dark" ? "#AAA9A2" : "#75736D";
   const chartGrid = themeMode === "dark" ? "rgba(245,244,239,.10)" : "rgba(22,22,20,.09)";
@@ -108,7 +108,7 @@ export function AnalyticsDashboard({ response, returns, returnsLoading, masked, 
             const dateText = entry ? formatDateLabel(entry.date).toUpperCase() : "";
 
             const nwVal = Number(tooltip.dataPoints[0]?.parsed.y ?? 0);
-            const note = entry?.expensesNote?.trim();
+            const note = entry?.note?.trim();
 
             let html = `<div class="apple-chart-tooltip-date">${dateText}</div>`;
             html += `<div class="apple-chart-tooltip-rows">`;
@@ -192,7 +192,7 @@ export function AnalyticsDashboard({ response, returns, returnsLoading, masked, 
         <div className="analytics-hero-copy">
           <p className="micro-label" id="analytics-net-worth-title">Net worth · {latest ? fullDate(latest.date) : "No snapshot yet"}</p>
           <strong className="analytics-net-worth-value">{latestTotals ? <CompactCurrency value={latestTotals.netWorth} masked={masked} /> : "—"}</strong>
-          {change !== null && anchor && latest && anchor.id !== latest.id ? (
+          {change !== null && anchor && latest && anchor.date !== latest.date ? (
             <p className={`analytics-change${change < 0 ? " is-negative" : ""}`}><strong>{formatSigned(change, masked)}{masked ? "" : ` (${changePercent === null ? "—" : formatSignedPercent(changePercent, false)})`}</strong><span> since {fullDate(anchor.date)}</span></p>
           ) : <p className="analytics-change is-quiet">{latest ? "One recorded snapshot in this period" : allEntries.length ? "No snapshots were recorded in these dates." : "Add a snapshot to start tracking your wealth."}</p>}
           {anchor && latest ? <div className="analytics-period-stats"><div><span>Start</span><strong>{fullDate(anchor.date)}</strong></div><div><span>End</span><strong>{fullDate(latest.date)}</strong></div></div> : null}
@@ -202,12 +202,12 @@ export function AnalyticsDashboard({ response, returns, returnsLoading, masked, 
         </div>
       </section>
 
-      {anchor && latest && anchor.id !== latest.id ? <aside className="analytics-attribution"><span className="section-eyebrow">{rangeLabel}</span><p>Hard capital changed <strong>{formatSigned(hardCapitalChange, masked)}</strong>; unrealized gain changed <strong>{formatSigned(unrealizedChange, masked)}</strong>.</p></aside> : null}
+      {anchor && latest && anchor.date !== latest.date ? <aside className="analytics-attribution"><span className="section-eyebrow">{rangeLabel}</span><p>Hard capital changed <strong>{formatSigned(hardCapitalChange, masked)}</strong>; unrealized gain changed <strong>{formatSigned(unrealizedChange, masked)}</strong>.</p></aside> : null}
 
       <section className="analytics-two-column">
         <article className="ruled-panel" aria-labelledby="movement-heading">
           <div className="section-heading"><div><h2 id="movement-heading">What moved your net worth <InfoTooltip text="Capital change is the change in cash, deposits, wallet balances, and invested principal. Market movement is the change in unrealized gain, not transaction-level total return." /></h2><p>{anchor && latest ? `${fullDate(anchor.date)} to ${fullDate(latest.date)}` : "Change across the selected period"}</p></div></div>
-          {anchor && latest && anchor.id !== latest.id ? (
+          {anchor && latest && anchor.date !== latest.date ? (
             <>
               <div className="movement-track" aria-label={`Recorded hard capital changed ${formatSigned(hardCapitalChange, masked)}; unrealized gain changed ${formatSigned(unrealizedChange, masked)}`}>
                 {capitalShare > 0 ? <span className="movement-segment is-capital" style={{ width: `${capitalShare}%` }} /> : null}
@@ -224,7 +224,7 @@ export function AnalyticsDashboard({ response, returns, returnsLoading, masked, 
         </article>
 
         <article className="ruled-panel" aria-labelledby="liquidity-heading">
-          <div className="section-heading"><div><h2 id="liquidity-heading">Total liquidity <InfoTooltip text="Total liquidity = cash buffer (bank + Sodexo) + fixed deposits + stocks wallet balances." /></h2><p>Cash buffer + fixed deposits + stocks wallet</p></div></div>
+          <div className="section-heading"><div><h2 id="liquidity-heading">Total liquidity <InfoTooltip text="Total liquidity = cash buffer (bank + benefit cards) + fixed deposits + cash wallet balances." /></h2><p>Cash buffer + fixed deposits + cash wallet</p></div></div>
           <strong className="liquidity-total">{latest ? <CompactCurrency value={availableLiquidity} masked={masked} /> : "—"}</strong>
           {latest ? (
             <>
@@ -272,7 +272,7 @@ export function AnalyticsDashboard({ response, returns, returnsLoading, masked, 
       <section className="ruled-panel asset-trends-panel" aria-labelledby="asset-trends-heading">
         <div className="section-heading"><div><h2 id="asset-trends-heading">Unrealized gain / loss by asset</h2><p>Current value minus invested principal at each snapshot.</p></div></div>
         {entries.length > 0 ? <div className={`asset-trend-grid${visibleAssetKeys.length > 4 ? " is-extended" : ""}`}>{visibleAssetKeys.map((asset) => <AssetTrend key={asset} asset={asset} entries={entries} masked={masked} tone={assetColors[asset]} chartLabel={chartLabel} chartGrid={chartGrid} />)}</div> : <p className="panel-empty">No snapshots in this period.</p>}
-        {entries.length > 0 ? <details className="trend-data-details"><summary><span>View exact values</span><i aria-hidden="true" /></summary><div className="trend-table-scroll"><table className="trend-table"><thead><tr><th>Snapshot</th>{visibleAssetKeys.map((asset) => <th key={asset}>{ASSET_LABELS[asset]}</th>)}</tr></thead><tbody>{[...entries].reverse().map((entry) => <tr key={entry.id}><th>{fullDate(entry.date)}</th>{visibleAssetKeys.map((asset) => { const value = (entry.marketAssets?.[asset]?.current ?? 0) - (entry.marketAssets?.[asset]?.invested ?? 0); const tone = masked ? "" : value > 0 ? "is-positive" : value < 0 ? "is-negative" : "trend-value-neutral"; return <td key={asset} className={tone}>{formatSigned(value, masked)}</td>; })}</tr>)}</tbody></table></div></details> : null}
+        {entries.length > 0 ? <details className="trend-data-details"><summary><span>View exact values</span><i aria-hidden="true" /></summary><div className="trend-table-scroll"><table className="trend-table"><thead><tr><th>Snapshot</th>{visibleAssetKeys.map((asset) => <th key={asset}>{ASSET_LABELS[asset]}</th>)}</tr></thead><tbody>{[...entries].reverse().map((entry) => <tr key={entry.date}><th>{fullDate(entry.date)}</th>{visibleAssetKeys.map((asset) => { const value = (entry.investments?.[asset]?.current ?? 0) - (entry.investments?.[asset]?.invested ?? 0); const tone = masked ? "" : value > 0 ? "is-positive" : value < 0 ? "is-negative" : "trend-value-neutral"; return <td key={asset} className={tone}>{formatSigned(value, masked)}</td>; })}</tr>)}</tbody></table></div></details> : null}
       </section>
       </> : null}
     </div>
@@ -283,8 +283,8 @@ function MovementRow({ label, value, masked, tone }: { label: string; value: num
   return <div className="movement-row"><span><i className={`movement-dot is-${tone}`} />{label}</span><strong className={value < 0 ? "is-negative" : "is-positive"}>{formatSigned(value, masked)}</strong></div>;
 }
 
-function AssetTrend({ asset, entries, masked, tone, chartLabel, chartGrid }: { asset: string; entries: Entry[]; masked: boolean; tone: string; chartLabel: string; chartGrid: string }) {
-  const points = entries.map((entry) => ({ x: Date.parse(`${entry.date}T00:00:00Z`), y: (entry.marketAssets?.[asset]?.current ?? 0) - (entry.marketAssets?.[asset]?.invested ?? 0) }));
+function AssetTrend({ asset, entries, masked, tone, chartLabel, chartGrid }: { asset: string; entries: Snapshot[]; masked: boolean; tone: string; chartLabel: string; chartGrid: string }) {
+  const points = entries.map((entry) => ({ x: Date.parse(`${entry.date}T00:00:00Z`), y: (entry.investments?.[asset]?.current ?? 0) - (entry.investments?.[asset]?.invested ?? 0) }));
   const latest = points[points.length - 1]?.y ?? 0;
   const values = points.map((point) => point.y);
   const axis = getNiceAxisBounds(values);

@@ -1,4 +1,4 @@
-import type { Entry, RangeKey } from "../lib/types";
+import type { RangeKey, Snapshot } from "../lib/types";
 import { ASSET_KEYS } from "./config";
 import { getRangeCutoff } from "./period";
 export { getRangeCutoff, selectPeriod } from "./period";
@@ -13,14 +13,14 @@ export interface SnapshotTotals {
   employerEquityExposure: number;
 }
 
-export function getSnapshotTotals(entry: Entry): SnapshotTotals {
-  const liquidBuffer = (entry.liquid?.bank ?? 0) + (entry.liquid?.sodexo ?? 0);
-  const liquidAndHard = liquidBuffer + (entry.hardAssets?.fd ?? 0) + (entry.hardAssets?.stocksWallet ?? 0);
-  const invested = ASSET_KEYS.reduce((sum, asset) => sum + (entry.marketAssets?.[asset]?.invested ?? 0), 0);
-  const marketValue = ASSET_KEYS.reduce((sum, asset) => sum + (entry.marketAssets?.[asset]?.current ?? 0), 0);
+export function getSnapshotTotals(snapshot: Snapshot): SnapshotTotals {
+  const liquidBuffer = (snapshot.cash?.bank ?? 0) + (snapshot.cash?.benefitCard ?? 0);
+  const liquidAndHard = liquidBuffer + (snapshot.fixed?.fd ?? 0) + (snapshot.fixed?.cashWallet ?? 0);
+  const invested = ASSET_KEYS.reduce((sum, asset) => sum + (snapshot.investments?.[asset]?.invested ?? 0), 0);
+  const marketValue = ASSET_KEYS.reduce((sum, asset) => sum + (snapshot.investments?.[asset]?.current ?? 0), 0);
   const netWorth = liquidAndHard + marketValue;
   const hardCapital = liquidAndHard + invested;
-  const employerEquityValue = (entry.marketAssets?.rsu?.current ?? 0) + (entry.marketAssets?.espp?.current ?? 0);
+  const employerEquityValue = (snapshot.investments?.rsu?.current ?? 0) + (snapshot.investments?.espp?.current ?? 0);
   return {
     netWorth,
     hardCapital,
@@ -32,8 +32,8 @@ export function getSnapshotTotals(entry: Entry): SnapshotTotals {
   };
 }
 
-export function getRecentCapitalPace(entries: Entry[]) {
-  const ordered = [...entries].sort((a, b) => a.date.localeCompare(b.date));
+export function getRecentCapitalPace(snapshots: Snapshot[]) {
+  const ordered = [...snapshots].sort((a, b) => a.date.localeCompare(b.date));
   const latest = ordered[ordered.length - 1];
   if (!latest || ordered.length < 2) return null;
 
@@ -41,7 +41,7 @@ export function getRecentCapitalPace(entries: Entry[]) {
   const anchor = cutoff
     ? [...ordered].reverse().find((entry) => entry.date <= cutoff) ?? ordered[0]
     : ordered[0];
-  if (!anchor || anchor.id === latest.id) return null;
+  if (!anchor || anchor.date === latest.date) return null;
 
   const elapsedDays = (Date.parse(`${latest.date}T00:00:00Z`) - Date.parse(`${anchor.date}T00:00:00Z`)) / 86_400_000;
   if (elapsedDays < 30) return null;
@@ -55,18 +55,18 @@ export function getRecentCapitalPace(entries: Entry[]) {
   };
 }
 
-export function getEffectiveMonthlyAmount(history: Array<{ from: string; monthlyAmount: number }>, date: string) {
-  return [...history].sort((a, b) => a.from.localeCompare(b.from)).filter((item) => item.from <= date).at(-1)?.monthlyAmount ?? null;
+export function getEffectiveMonthlyAmount(history: Array<{ from: string; amount: number }>, date: string) {
+  return [...history].sort((a, b) => a.from.localeCompare(b.from)).filter((item) => item.from <= date).at(-1)?.amount ?? null;
 }
 
-export function getRegularCapitalPace(entries: Entry[], months = 6) {
-  const ordered = [...entries].sort((a, b) => a.date.localeCompare(b.date));
+export function getRegularCapitalPace(snapshots: Snapshot[], months = 6) {
+  const ordered = [...snapshots].sort((a, b) => a.date.localeCompare(b.date));
   const latest = ordered.at(-1);
   if (!latest || ordered.length < 2) return null;
   const range: RangeKey = months <= 6 ? "6M" : months <= 12 ? "1Y" : months <= 36 ? "3Y" : "ALL";
   const cutoff = range === "ALL" ? null : getRangeCutoff(latest.date, range);
   const anchor = (cutoff ? [...ordered].reverse().find((entry) => entry.date <= cutoff) : null) ?? ordered[0];
-  if (anchor.id === latest.id) return null;
+  if (anchor.date === latest.date) return null;
   const elapsedDays = (Date.parse(`${latest.date}T00:00:00Z`) - Date.parse(`${anchor.date}T00:00:00Z`)) / 86_400_000;
   if (elapsedDays < 30) return null;
   const oneOffAdjustment = ordered.filter((entry) => entry.date > anchor.date && entry.date <= latest.date)
@@ -76,8 +76,8 @@ export function getRegularCapitalPace(entries: Entry[], months = 6) {
   return { amountPerMonth: regularChange / (elapsedDays / 30.4375), regularChange, anchor, latest, elapsedDays, oneOffAdjustment };
 }
 
-export function getPeakDrawdown(entries: Entry[]) {
-  const ordered = [...entries].sort((a, b) => a.date.localeCompare(b.date));
+export function getPeakDrawdown(snapshots: Snapshot[]) {
+  const ordered = [...snapshots].sort((a, b) => a.date.localeCompare(b.date));
   const latest = ordered[ordered.length - 1];
   if (!latest || ordered.length < 2) return null;
   const peak = ordered.reduce((best, entry) => getSnapshotTotals(entry).netWorth > getSnapshotTotals(best).netWorth ? entry : best);
@@ -92,8 +92,8 @@ export function getPeakDrawdown(entries: Entry[]) {
   };
 }
 
-export function getBigMoves(entries: Entry[], count = 5) {
-  const ordered = [...entries].sort((a, b) => a.date.localeCompare(b.date));
+export function getBigMoves(snapshots: Snapshot[], count = 5) {
+  const ordered = [...snapshots].sort((a, b) => a.date.localeCompare(b.date));
   return ordered.slice(1).map((entry, index) => {
     const previous = ordered[index];
     const previousWorth = getSnapshotTotals(previous).netWorth;
@@ -108,8 +108,8 @@ export function getBigMoves(entries: Entry[], count = 5) {
   }).sort((a, b) => b.magnitude - a.magnitude || b.entry.date.localeCompare(a.entry.date)).slice(0, count);
 }
 
-export function getMostRecentMissingMonth(entries: Entry[]) {
-  const ordered = [...entries].sort((a, b) => a.date.localeCompare(b.date));
+export function getMostRecentMissingMonth(snapshots: Snapshot[]) {
+  const ordered = [...snapshots].sort((a, b) => a.date.localeCompare(b.date));
   let latestGap: { key: string; suggestedDate: string } | null = null;
   for (let index = 1; index < ordered.length; index += 1) {
     const previous = ordered[index - 1];

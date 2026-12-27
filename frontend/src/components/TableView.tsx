@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { Entry } from "../lib/types";
+import type { Snapshot } from "../lib/types";
 import { formatCurrency, formatDateLabel, formatSigned, formatSignedPercent } from "../utils/format";
 import { getSnapshotTotals } from "../utils/insights";
 
@@ -7,10 +7,10 @@ export type SnapshotSortBy = "date" | "change" | "percent";
 export type SortDirection = "asc" | "desc";
 
 interface Props {
-  entries: Entry[];
-  allEntries?: Entry[];
+  entries: Snapshot[];
+  allEntries?: Snapshot[];
   masked: boolean;
-  onEdit: (entry: Entry) => void;
+  onEdit: (entry: Snapshot) => void;
   maxRows?: number;
   sortBy?: SnapshotSortBy;
   sortDirection?: SortDirection;
@@ -21,8 +21,8 @@ export function TableView({ entries, allEntries = entries, masked, onEdit, maxRo
   const [visibleCount, setVisibleCount] = useState(7);
   const chronological = useMemo(() => [...allEntries].sort((a, b) => a.date.localeCompare(b.date)), [allEntries]);
   const previousById = useMemo(() => {
-    const map = new Map<string, Entry>();
-    chronological.forEach((entry, index) => { if (index > 0) map.set(entry.id, chronological[index - 1]); });
+    const map = new Map<string, Snapshot>();
+    chronological.forEach((entry, index) => { if (index > 0) map.set(entry.date, chronological[index - 1]); });
     return map;
   }, [chronological]);
   const sortedEntries = useMemo(() => {
@@ -31,11 +31,11 @@ export function TableView({ entries, allEntries = entries, masked, onEdit, maxRo
     sorted.sort((a, b) => {
       if (compact || sortBy === "date") {
         const dateComparison = a.date.localeCompare(b.date) * direction;
-        return dateComparison || b.id.localeCompare(a.id);
+        return dateComparison;
       }
 
-      const valueFor = (entry: Entry) => {
-        const previous = previousById.get(entry.id);
+      const valueFor = (entry: Snapshot) => {
+        const previous = previousById.get(entry.date);
         if (!previous) return null;
         const previousWorth = getSnapshotTotals(previous).netWorth;
         const change = getSnapshotTotals(entry).netWorth - previousWorth;
@@ -75,13 +75,13 @@ export function TableView({ entries, allEntries = entries, masked, onEdit, maxRo
           <tbody>
             {visibleEntries.map((entry) => {
               const totals = getSnapshotTotals(entry);
-              const previous = previousById.get(entry.id);
+              const previous = previousById.get(entry.date);
               const previousWorth = previous ? getSnapshotTotals(previous).netWorth : null;
               const change = previousWorth === null ? null : totals.netWorth - previousWorth;
               const changePercent = previousWorth !== null && previousWorth > 0 ? (change ?? 0) / previousWorth : null;
               const label = formatDateLabel(entry.date);
-              return <tr key={entry.id}>
-                <td className="snapshot-date-cell"><strong className="snapshot-date">{label}</strong><span className="snapshot-note" title={entry.expensesNote || "No note"}>{entry.expensesNote || "Monthly snapshot"}</span></td>
+              return <tr key={entry.date}>
+                <td className="snapshot-date-cell"><strong className="snapshot-date">{label}</strong><span className="snapshot-note" title={entry.note || "No note"}>{entry.note || "Monthly snapshot"}</span></td>
                 <td className="numeric net-worth-cell"><span className="mobile-label">Net worth</span>{formatCurrency(totals.netWorth, masked)}</td>
                 <td className="numeric change-cell"><span className="mobile-label">Change</span>{change === null ? <span className="table-muted">First snapshot</span> : <><strong className={change < 0 ? "is-negative" : "is-positive"}>{formatSigned(change, masked)}</strong><small>{changePercent === null ? "—" : formatSignedPercent(changePercent, masked)} since {formatDateLabel(previous!.date)}</small></>}</td>
                 {!compact ? <td className="numeric"><span className="mobile-label">Hard capital</span>{formatCurrency(totals.hardCapital, masked)}</td> : null}

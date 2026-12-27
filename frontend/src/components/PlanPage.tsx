@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import type { Dataset, EffectiveDatedAmount, Goal } from "../lib/types";
+import type { Dataset, ExpenseEntry, Goal, RoleRecord } from "../lib/types";
 import { formatCompactCurrency, formatCurrency, formatDateLabel, formatLakhsPerMonth, formatSigned, formatSignedPercent } from "../utils/format";
-import { computeEsppProjection, getCurrentCompany, sortCompaniesNewestFirst, summarizeRsuGrants } from "../utils/equitySchedule";
+import { computeEsppProjection, getCurrentRole, getLatestComp, sortRolesNewestFirst, summarizeRsuForCareer } from "../utils/equitySchedule";
 import { getRegularCapitalPace, getSnapshotTotals } from "../utils/insights";
+import { getIncomeHistoryFromCareer } from "../utils/schema";
 import { buildPostTaxEquityInflows, estimateMonthYear, goalStatus, projectedMonths, projectedMonthsWithEquity, reachedGoalStatus, requiredMonthlyAmount, type GoalStatus } from "../utils/goalProjection";
 import { CompactCurrency } from "./CompactCurrency";
 import { SegmentedControl, SwitchControl } from "./FormControls";
@@ -57,44 +58,53 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
   const sheetCloseRef = useRef<HTMLButtonElement>(null);
 
   const hideSavedAmounts = masked;
-  const entries = [...dataset.entries].sort((a, b) => a.date.localeCompare(b.date));
+  const entries = [...dataset.snapshots].sort((a, b) => a.date.localeCompare(b.date));
   const latest = entries.at(-1);
   const totals = latest ? getSnapshotTotals(latest) : null;
   const pace6 = getRegularCapitalPace(entries, 6);
   const asOfDate = latest?.date ?? todayDate();
   const companies = useMemo(
-    () => sortCompaniesNewestFirst(dataset.equityProfile?.companies),
-    [dataset.equityProfile?.companies]
+    () => sortRolesNewestFirst(dataset.career.roles.filter((role) => role.kind === "company")),
+    [dataset.career.roles]
   );
   const currentCompany = useMemo(
-    () => getCurrentCompany(dataset.equityProfile),
-    [dataset.equityProfile]
+    () => getCurrentRole(dataset.career),
+    [dataset.career]
+  );
+  const currentComp = useMemo(
+    () => currentCompany ? getLatestComp(currentCompany) : { annualBase: 0, annualBonus: 0, monthlyTakeHome: 0 },
+    [currentCompany]
   );
   const rsuSummary = useMemo(
-    () => summarizeRsuGrants(dataset.equityProfile?.rsuGrants, asOfDate, currentCompany?.name ?? "", dataset.equityProfile?.companies),
-    [dataset.equityProfile?.rsuGrants, dataset.equityProfile?.companies, currentCompany?.name, asOfDate]
+    () => summarizeRsuForCareer(dataset.career.roles, asOfDate),
+    [dataset.career.roles, asOfDate]
   );
   const esppProjection = useMemo(
     () => computeEsppProjection(currentCompany, asOfDate),
     [currentCompany, asOfDate]
   );
+  const incomeHistory = useMemo<ExpenseEntry[]>(
+    () => getIncomeHistoryFromCareer(dataset.career.roles).map((item) => ({ from: item.from, amount: item.monthlyAmount })),
+    [dataset.career.roles]
+  );
+  const expenseHistory = dataset.plan.monthlyExpenses;
   const hasEquityPlan = companies.length > 0 || rsuSummary.events.length > 0 || esppProjection !== null;
-  const currentCashComp = currentCompany ? (currentCompany.annualBaseSalary ?? 0) + (currentCompany.annualBonus ?? 0) : 0;
-  const latestRsuHeld = latest?.marketAssets?.rsu?.current ?? 0;
-  const currentIncome = [...dataset.incomeHistory].sort((a, b) => a.from.localeCompare(b.from)).filter((item) => item.from <= asOfDate).at(-1);
-  const currentExpense = [...dataset.expenseHistory].sort((a, b) => a.from.localeCompare(b.from)).filter((item) => item.from <= asOfDate).at(-1);
-  const monthlyIncome = currentIncome?.monthlyAmount ?? null;
-  const monthlyExpenses = currentExpense?.monthlyAmount ?? null;
+  const currentCashComp = currentComp.annualBase + currentComp.annualBonus;
+  const latestRsuHeld = latest?.investments?.rsu?.current ?? 0;
+  const currentIncome = [...incomeHistory].sort((a, b) => a.from.localeCompare(b.from)).filter((item) => item.from <= asOfDate).at(-1);
+  const currentExpense = [...expenseHistory].sort((a, b) => a.from.localeCompare(b.from)).filter((item) => item.from <= asOfDate).at(-1);
+  const monthlyIncome = currentIncome?.amount ?? null;
+  const monthlyExpenses = currentExpense?.amount ?? null;
   const savingsRate = monthlyIncome && pace6 ? pace6.amountPerMonth / monthlyIncome : null;
   const runway = monthlyExpenses && totals ? totals.liquidBuffer / monthlyExpenses : null;
 
-  const expectedReturn = dataset.settings.expectedMarketReturn;
-  const showZeroScenario = dataset.settings.showZeroReturnScenario && expectedReturn !== null && expectedReturn !== 0;
-  const includeUpcomingEquity = Boolean(dataset.settings.includeUpcomingEquity);
-  const rsuTaxPercent = dataset.settings.rsuTaxPercent ?? 30;
-  const esppTaxPercent = dataset.settings.esppTaxPercent ?? 30;
-  const rsuAnnualReturn = dataset.settings.rsuAnnualReturn ?? 0;
-  const esppAnnualReturn = dataset.settings.esppAnnualReturn ?? 0;
+  const expectedReturn = dataset.plan.expectedMarketReturn;
+  const showZeroScenario = dataset.plan.showZeroReturnScenario && expectedReturn !== null && expectedReturn !== 0;
+  const includeUpcomingEquity = Boolean(dataset.plan.includeUpcomingEquity);
+  const rsuTaxPercent = dataset.plan.rsuTaxPercent ?? 30;
+  const esppTaxPercent = dataset.plan.esppTaxPercent ?? 30;
+  const rsuAnnualReturn = dataset.plan.rsuAnnualReturn ?? 0;
+  const esppAnnualReturn = dataset.plan.esppAnnualReturn ?? 0;
   const hasFutureEquity = rsuSummary.upcomingEvents.length > 0 || Boolean(esppProjection?.nextPurchaseDate && esppProjection.discountGainPerOffering > 0);
   const equityInflows = useMemo(() => {
     if (!hasFutureEquity) return [];
@@ -102,7 +112,7 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
       rsuSummary.upcomingEvents.map((event) => ({ date: event.date, amount: event.amount })),
       esppProjection?.nextPurchaseDate ?? null,
       esppProjection?.discountGainPerOffering ?? 0,
-      currentCompany?.espp?.offeringPeriodMonths ?? 6,
+      currentCompany?.espp?.offeringMonths ?? 6,
       rsuTaxPercent,
       esppTaxPercent,
       300,
@@ -110,10 +120,10 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
       esppAnnualReturn,
       asOfDate
     );
-  }, [hasFutureEquity, rsuSummary.upcomingEvents, esppProjection?.nextPurchaseDate, esppProjection?.discountGainPerOffering, currentCompany?.espp?.offeringPeriodMonths, rsuTaxPercent, esppTaxPercent, rsuAnnualReturn, esppAnnualReturn, asOfDate]);
+  }, [hasFutureEquity, rsuSummary.upcomingEvents, esppProjection?.nextPurchaseDate, esppProjection?.discountGainPerOffering, currentCompany?.espp?.offeringMonths, rsuTaxPercent, esppTaxPercent, rsuAnnualReturn, esppAnnualReturn, asOfDate]);
   const projectionPace = pace6 && pace6.amountPerMonth > 0 ? pace6.amountPerMonth : null;
   const hasPace = projectionPace !== null && entries.length >= 2;
-  const goals = useMemo(() => dataset.goals ?? [], [dataset.goals]);
+  const goals = useMemo(() => dataset.plan.goals ?? [], [dataset.plan.goals]);
 
   const goalViews = useMemo<Array<GoalProjectionView & { status: GoalStatus | null; required: number | null; withEquity: { months: number; label: string; monthsSaved: number | null } | null }>>(() => {
     if (!latest || !totals) return [];
@@ -263,10 +273,10 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
       const current = goals.find((goal) => goal.id === goalSheet.id);
       if (!current) return;
       const updated: Goal = { ...current, name: name.trim(), type: goalType, targetAmount, ...(targetDate ? { targetDate } : { targetDate: undefined }), updatedAt: now };
-      onChange({ ...dataset, goals: goals.map((goal) => goal.id === current.id ? updated : goal) });
+      onChange({ ...dataset, plan: { ...dataset.plan, goals: goals.map((goal) => goal.id === current.id ? updated : goal) } });
     } else {
       const goal: Goal = { id: crypto.randomUUID(), name: name.trim(), type: goalType, targetAmount, ...(targetDate ? { targetDate } : {}), createdAt: now, updatedAt: now };
-      onChange({ ...dataset, goals: [...goals, goal] });
+      onChange({ ...dataset, plan: { ...dataset.plan, goals: [...goals, goal] } });
     }
     closeSheet();
   }
@@ -276,7 +286,7 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
     const index = goals.findIndex((goal) => goal.id === goalSheet.id);
     if (index < 0) return;
     setRemovedGoal({ goal: goals[index], index });
-    onChange({ ...dataset, goals: goals.filter((goal) => goal.id !== goalSheet.id) });
+    onChange({ ...dataset, plan: { ...dataset.plan, goals: goals.filter((goal) => goal.id !== goalSheet.id) } });
     setRemoveConfirmOpen(false);
     closeSheet();
   }
@@ -285,7 +295,7 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
     if (!removedGoal) return;
     const next = [...goals];
     next.splice(Math.min(removedGoal.index, next.length), 0, removedGoal.goal);
-    onChange({ ...dataset, goals: next });
+    onChange({ ...dataset, plan: { ...dataset.plan, goals: next } });
     setRemovedGoal(null);
   }
 
@@ -295,21 +305,79 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
     return () => clearTimeout(timer);
   }, [removedGoal]);
 
+  function updateIncomeHistory(nextIncome: ExpenseEntry[]) {
+    const roles: RoleRecord[] = dataset.career.roles.map((role) => {
+      const filteredComp = (role.compensation ?? [])
+        .map(({ monthlyTakeHome: _drop, ...rest }) => rest)
+        .filter((item) => (item.annualBase ?? 0) > 0 || (item.annualBonus ?? 0) > 0 || Boolean(item.note));
+      return { ...role, ...(filteredComp.length > 0 ? { compensation: filteredComp } : { compensation: undefined }) };
+    });
+    const unmatched: Array<{ from: string; monthlyTakeHome: number }> = [];
+    for (const item of [...nextIncome].sort((a, b) => a.from.localeCompare(b.from))) {
+      if (item.amount <= 0) continue;
+      let best = -1;
+      let bestStart = "";
+      roles.forEach((role, idx) => {
+        if (!role.startDate || item.from < role.startDate) return;
+        if (role.endDate && item.from > role.endDate) return;
+        if (best < 0 || role.startDate > bestStart) {
+          best = idx;
+          bestStart = role.startDate;
+        }
+      });
+      if (best >= 0) {
+        const list = [...(roles[best].compensation ?? [])];
+        const existing = list.find((c) => c.from === item.from);
+        if (existing) existing.monthlyTakeHome = item.amount;
+        else list.push({ from: item.from, monthlyTakeHome: item.amount });
+        roles[best] = { ...roles[best], compensation: list.sort((a, b) => a.from.localeCompare(b.from)) };
+      } else {
+        unmatched.push({ from: item.from, monthlyTakeHome: item.amount });
+      }
+    }
+    const cleanedRoles = roles.filter(
+      (role) => role.id !== "role-income-history" || (role.compensation?.length ?? 0) > 0
+    );
+    if (unmatched.length > 0) {
+      cleanedRoles.push({
+        id: "role-income-history",
+        name: "Other income",
+        kind: "self",
+        startDate: unmatched[0].from,
+        compensation: unmatched
+      });
+    }
+    onChange({ ...dataset, career: { ...dataset.career, roles: cleanedRoles } });
+  }
+
   function addHistory(kind: "incomeHistory" | "expenseHistory") {
     const date = kind === "incomeHistory" ? incomeDate : expenseDate;
     const parsedAmt = Number((kind === "incomeHistory" ? incomeAmount : expenseAmount).replace(/,/g, ""));
     if (!date || !Number.isFinite(parsedAmt) || parsedAmt < 0) return;
-    const next: EffectiveDatedAmount[] = [...dataset[kind].filter((item) => item.from !== date), { from: date, monthlyAmount: parsedAmt }].sort((a, b) => a.from.localeCompare(b.from));
-    onChange({ ...dataset, [kind]: next });
-    if (kind === "incomeHistory") setIncomeAmount(""); else setExpenseAmount("");
+    if (kind === "incomeHistory") {
+      updateIncomeHistory([...incomeHistory.filter((item) => item.from !== date), { from: date, amount: parsedAmt }]);
+      setIncomeAmount("");
+    } else {
+      const next = [...expenseHistory.filter((item) => item.from !== date), { from: date, amount: parsedAmt }].sort((a, b) => a.from.localeCompare(b.from));
+      onChange({ ...dataset, plan: { ...dataset.plan, monthlyExpenses: next } });
+      setExpenseAmount("");
+    }
   }
 
   function editHistory(kind: "incomeHistory" | "expenseHistory", from: string, editAmt: number) {
-    onChange({ ...dataset, [kind]: dataset[kind].map((item) => item.from === from ? { ...item, monthlyAmount: editAmt } : item) });
+    if (kind === "incomeHistory") {
+      updateIncomeHistory(incomeHistory.map((item) => item.from === from ? { ...item, amount: editAmt } : item));
+    } else {
+      onChange({ ...dataset, plan: { ...dataset.plan, monthlyExpenses: expenseHistory.map((item) => item.from === from ? { ...item, amount: editAmt } : item) } });
+    }
   }
 
   function deleteHistory(kind: "incomeHistory" | "expenseHistory", from: string) {
-    onChange({ ...dataset, [kind]: dataset[kind].filter((item) => item.from !== from) });
+    if (kind === "incomeHistory") {
+      updateIncomeHistory(incomeHistory.filter((item) => item.from !== from));
+    } else {
+      onChange({ ...dataset, plan: { ...dataset.plan, monthlyExpenses: expenseHistory.filter((item) => item.from !== from) } });
+    }
   }
 
   function useOverallReturn() {
@@ -319,11 +387,11 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
   }
 
   function openMarketReturnModal() {
-    const savedReturn = dataset.settings.expectedMarketReturn;
+    const savedReturn = dataset.plan.expectedMarketReturn;
     const observedSelected = savedReturn === null && overallReturn !== null;
     setReturnMode(observedSelected ? "observed" : "custom");
     setMarketReturnDraft((observedSelected ? overallReturn : savedReturn) === null ? "" : (((observedSelected ? overallReturn : savedReturn) ?? 0) * 100).toFixed(1));
-    setShowZeroReturnScenarioDraft(dataset.settings.showZeroReturnScenario);
+    setShowZeroReturnScenarioDraft(dataset.plan.showZeroReturnScenario);
     setActiveModal("marketReturn");
   }
 
@@ -332,12 +400,12 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
     const trimmed = marketReturnDraft.trim();
     const value = returnMode === "observed" ? overallReturn : trimmed === "" ? null : Number(trimmed) / 100;
     if (value !== null && !Number.isFinite(value)) return;
-    onChange({ ...dataset, settings: { ...dataset.settings, expectedMarketReturn: value, showZeroReturnScenario: showZeroReturnScenarioDraft } });
+    onChange({ ...dataset, plan: { ...dataset.plan, expectedMarketReturn: value, showZeroReturnScenario: showZeroReturnScenarioDraft } });
     setActiveModal(null);
   }
 
   function openEmergencyFundModal() {
-    setEmergencyFundTargetDraft(String(dataset.settings.emergencyFundTargetMonths));
+    setEmergencyFundTargetDraft(String(dataset.plan.emergencyFundMonths));
     setActiveModal("emergencyFund");
   }
 
@@ -345,7 +413,7 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
     event.preventDefault();
     const value = Number(emergencyFundTargetDraft);
     if (!Number.isInteger(value) || value < 1 || value > 60) return;
-    onChange({ ...dataset, settings: { ...dataset.settings, emergencyFundTargetMonths: value } });
+    onChange({ ...dataset, plan: { ...dataset.plan, emergencyFundMonths: value } });
     setActiveModal(null);
   }
 
@@ -370,8 +438,8 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
     if (!Number.isFinite(esppRet) || esppRet <= -100) return;
     onChange({
       ...dataset,
-      settings: {
-        ...dataset.settings,
+      plan: {
+        ...dataset.plan,
         includeUpcomingEquity: includeEquityDraft,
         rsuTaxPercent: rsuTax,
         esppTaxPercent: esppTax,
@@ -386,7 +454,7 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
     if (enabled === includeUpcomingEquity) return;
     onChange({
       ...dataset,
-      settings: { ...dataset.settings, includeUpcomingEquity: enabled }
+      plan: { ...dataset.plan, includeUpcomingEquity: enabled }
     });
   }
 
@@ -609,8 +677,8 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
                 <span>Annual cash comp</span>
                 <strong><CompactCurrency value={currentCashComp} masked={masked} /></strong>
                 <p>
-                  {formatCompactCurrency(currentCompany?.annualBaseSalary ?? 0, masked)} base
-                  {(currentCompany?.annualBonus ?? 0) > 0 ? ` + ${formatCompactCurrency(currentCompany?.annualBonus ?? 0, masked)} bonus` : ""}.
+                  {formatCompactCurrency(currentComp.annualBase, masked)} base
+                  {currentComp.annualBonus > 0 ? ` + ${formatCompactCurrency(currentComp.annualBonus, masked)} bonus` : ""}.
                 </p>
               </article>
             ) : null}
@@ -650,17 +718,16 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
             <p className="plan-sub-eyebrow">Employers</p>
             <div className="plan-employers-list">
               {companies.map((company) => {
-                const cashComp = (company.annualBaseSalary ?? 0) + (company.annualBonus ?? 0);
+                const comp = getLatestComp(company);
+                const cashComp = comp.annualBase + comp.annualBonus;
                 const isCurrent = !company.endDate;
-                const companyGrants = (dataset.equityProfile?.rsuGrants ?? []).filter(
-                  (grant) => (grant.company ?? "").trim().toLowerCase() === company.name.trim().toLowerCase()
-                );
-                const hasRsu = Boolean(company.hasRsu || companyGrants.length > 0);
-                const hasEspp = Boolean(company.hasEspp || company.espp?.enabled);
+                const companyGrants = company.rsuGrants ?? [];
+                const hasRsu = companyGrants.length > 0;
+                const hasEspp = Boolean(company.espp?.enabled);
                 const metaParts: string[] = [];
                 if (hasEspp && company.espp) {
                   metaParts.push(
-                    `ESPP ${company.espp.percentOfBase}% of base · ${company.espp.discountPercent}% discount · ${company.espp.offeringPeriodMonths}m offering`
+                    `ESPP ${company.espp.percentOfBase}% of base · ${company.espp.discountPercent}% discount · ${company.espp.offeringMonths}m offering`
                   );
                 }
                 if (companyGrants.length > 0) {
@@ -691,8 +758,8 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
                       <strong>{cashComp > 0 ? formatCompactCurrency(cashComp, masked) : "—"}</strong>
                       {cashComp > 0 ? (
                         <small>
-                          {formatCompactCurrency(company.annualBaseSalary ?? 0, masked)} base
-                          {(company.annualBonus ?? 0) > 0 ? ` + ${formatCompactCurrency(company.annualBonus ?? 0, masked)} bonus` : ""}
+                          {formatCompactCurrency(comp.annualBase, masked)} base
+                          {comp.annualBonus > 0 ? ` + ${formatCompactCurrency(comp.annualBonus, masked)} bonus` : ""}
                         </small>
                       ) : null}
                     </div>
@@ -727,7 +794,7 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
                 <div key={`${event.grantId}-${event.date}-${event.isCliff ? "c" : "v"}`} className={`plan-vest-row${event.isPast ? " is-past-vest" : ""}`}>
                   <div className="plan-vest-left">
                     <strong>{formatDateLabel(event.date)}</strong>
-                    <small>{event.grantLabel}{event.company ? ` · ${event.company}` : ""}</small>
+                    <small>{event.grantLabel}{event.roleName ? ` · ${event.roleName}` : ""}</small>
                   </div>
                   <span className={`goal-status-chip ${event.isPast ? "is-muted" : event.isCliff ? "is-on-track" : "is-ahead"}`}>
                     {event.isPast ? "Vested" : event.isCliff ? "Cliff" : "Scheduled"}
@@ -761,14 +828,14 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
       <div className="assumption-disclosure money-assumption-row">
         <button className="money-assumption-trigger" type="button" aria-haspopup="dialog" onClick={openMarketReturnModal}>
           <span><strong>Expected market return</strong><small>Used to project goal timelines.</small></span>
-          <b>{dataset.settings.expectedMarketReturn === null ? "Not set" : hideSavedAmounts ? "••% a year" : `${(dataset.settings.expectedMarketReturn * 100).toFixed(1)}% a year`}</b>
+          <b>{dataset.plan.expectedMarketReturn === null ? "Not set" : hideSavedAmounts ? "••% a year" : `${(dataset.plan.expectedMarketReturn * 100).toFixed(1)}% a year`}</b>
         </button>
       </div>
 
       <div className="assumption-disclosure money-assumption-row">
         <button className="money-assumption-trigger" type="button" aria-haspopup="dialog" onClick={openEmergencyFundModal}>
           <span><strong>Emergency fund target</strong><small>Used to assess your cash buffer.</small></span>
-          <b>{dataset.settings.emergencyFundTargetMonths} months</b>
+          <b>{dataset.plan.emergencyFundMonths} months</b>
         </button>
       </div>
 
@@ -947,7 +1014,7 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
           kind="incomeHistory"
           title="Monthly income"
           description="Take-home pay and other regular income."
-          values={dataset.incomeHistory}
+          values={incomeHistory}
           asOfDate={asOfDate}
           currentAmount={monthlyIncome}
           date={incomeDate}
@@ -970,7 +1037,7 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
           kind="expenseHistory"
           title="Monthly expenses"
           description="Regular spending used to calculate your emergency runway."
-          values={dataset.expenseHistory}
+          values={expenseHistory}
           asOfDate={asOfDate}
           currentAmount={monthlyExpenses}
           date={expenseDate}
@@ -1179,7 +1246,7 @@ type HistoryEditorProps = {
   kind: HistoryKind;
   title: string;
   description: string;
-  values: EffectiveDatedAmount[];
+  values: ExpenseEntry[];
   asOfDate: string;
   currentAmount: number | null;
   date: string;
@@ -1229,7 +1296,7 @@ function MoneyHistoryDialog({
       <h3>History</h3>
       {values.length ? <div className="money-history-list">{[...values].sort((a, b) => a.from.localeCompare(b.from)).map((item) => <div className="money-history-row" key={item.from}>
         <time dateTime={item.from}>{formatDateLabel(item.from)}</time>
-        <HistoryAmount kind={kind} from={item.from} amount={item.monthlyAmount} hidden={hidden} onEdit={onEdit} />
+        <HistoryAmount kind={kind} from={item.from} amount={item.amount} hidden={hidden} onEdit={onEdit} />
         <button type="button" className="money-history-remove" aria-label={`Remove ${label} period effective ${formatDateLabel(item.from)}`} onClick={() => onDelete(kind, item.from)}>×</button>
       </div>)}</div> : <p className="money-history-empty">No entries yet.</p>}
     </div>

@@ -1,4 +1,4 @@
-import type { Entry, EquityProfile, RangeKey } from "../lib/types";
+import type { Career, RangeKey, Snapshot } from "../lib/types";
 
 export const RANGE_OPTIONS: Array<{ key: RangeKey; label: string }> = [
   { key: "1M", label: "1M" },
@@ -30,20 +30,20 @@ export const MARKET_ASSETS: readonly MarketAssetMeta[] = [
 export const ASSET_KEYS = MARKET_ASSETS.map((asset) => asset.key);
 
 /**
- * Shows RSU / ESPP only when added in Profile (any current or past company / grant)
+ * Shows RSU / ESPP only when present in Career roles (grants / ESPP plan)
  * or when a snapshot already contains a non-zero balance for that asset.
  */
 export function getVisibleMarketAssets(
-  entries: Entry[],
-  equityProfile?: EquityProfile,
-  draft?: Entry
+  snapshots: Snapshot[],
+  career?: Career,
+  draft?: Snapshot
 ): MarketAssetMeta[] {
-  const companies = equityProfile?.companies ?? [];
-  const hasRsuProfile = companies.some((company) => company.hasRsu) || (equityProfile?.rsuGrants?.length ?? 0) > 0;
-  const hasEsppProfile = companies.some((company) => company.hasEspp || company.espp?.enabled);
+  const roles = career?.roles ?? [];
+  const hasRsuProfile = roles.some((role) => (role.rsuGrants?.length ?? 0) > 0);
+  const hasEsppProfile = roles.some((role) => Boolean(role.espp?.enabled || role.espp));
   const hasNonZero = (key: string) =>
-    entries.some((entry) => (entry.marketAssets?.[key]?.invested ?? 0) !== 0 || (entry.marketAssets?.[key]?.current ?? 0) !== 0) ||
-    (draft ? (draft.marketAssets?.[key]?.invested ?? 0) !== 0 || (draft.marketAssets?.[key]?.current ?? 0) !== 0 : false);
+    snapshots.some((snap) => (snap.investments?.[key]?.invested ?? 0) !== 0 || (snap.investments?.[key]?.current ?? 0) !== 0) ||
+    (draft ? (draft.investments?.[key]?.invested ?? 0) !== 0 || (draft.investments?.[key]?.current ?? 0) !== 0 : false);
 
   return MARKET_ASSETS.filter((meta) => {
     if (!meta.profileGated) return true;
@@ -57,7 +57,7 @@ export const ASSET_LABELS: Record<string, string> = {
   ...Object.fromEntries(MARKET_ASSETS.map((asset) => [asset.key, asset.label])),
   liquid: "Liquid",
   fd: "FD",
-  stocksWallet: "Stocks Wallet"
+  cashWallet: "Cash wallet"
 };
 
 export const ASSET_COLORS: Record<string, string> = {
@@ -74,16 +74,16 @@ export const DARK_ASSET_COLORS: Record<string, string> = {
 
 const LIQUIDITY_COLORS = {
   bank: "#1FB5A8",
-  sodexo: "#CFF1EE",
+  benefitCard: "#CFF1EE",
   fd: "#0E7A71",
-  stocksWallet: "#8ADDD5"
+  cashWallet: "#8ADDD5"
 };
 
 const DARK_LIQUIDITY_COLORS = {
   bank: "#69D1C1",
-  sodexo: "#3B615D",
+  benefitCard: "#3B615D",
   fd: "#5BBEB0",
-  stocksWallet: "#467D75"
+  cashWallet: "#467D75"
 };
 
 export function getAssetPalette(theme: "light" | "dark") {

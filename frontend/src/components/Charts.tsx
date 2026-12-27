@@ -2,7 +2,7 @@ import type { ChartData, ChartOptions, Plugin } from "chart.js";
 import { Chart as ChartJS, Filler, registerables } from "chart.js";
 import { Chart } from "react-chartjs-2";
 import type { ReactNode } from "react";
-import type { DataResponse, Entry, RangeKey } from "../lib/types";
+import type { DataResponse, RangeKey } from "../lib/types";
 import { SegmentedControl } from "./FormControls";
 import { ASSET_KEYS, ASSET_LABELS, getAssetPalette } from "../utils/config";
 import { formatChartMonth, formatCompactCurrency, formatCurrency, formatDateLabel, formatPercent, getNiceAxisBounds } from "../utils/format";
@@ -22,7 +22,7 @@ interface Props {
 export function Charts({ response, dataset, masked, themeMode, chartRange, onChartRangeChange }: Props) {
   if (!response || !dataset) return null;
 
-  const entries = [...dataset.entries].sort((a, b) => a.date.localeCompare(b.date));
+  const entries = [...dataset.snapshots].sort((a, b) => a.date.localeCompare(b.date));
   const assetColors = getAssetPalette(themeMode);
   const netWorthColor = themeMode === "dark" ? "#91A3FF" : "#2447F5";
   const hardCapitalColor = themeMode === "dark" ? "#AAA69C" : "#6B6860";
@@ -32,7 +32,7 @@ export function Charts({ response, dataset, masked, themeMode, chartRange, onCha
   const latestTotals = latest ? getSnapshotTotals(latest) : null;
   const chartGrid = themeMode === "dark" ? "rgba(245,244,239,.10)" : "rgba(22,22,20,.09)";
   const chartLabel = themeMode === "dark" ? "#AAA9A2" : "#75736D";
-  const notes = progressionEntries.filter((entry) => Boolean((entry.expensesNote ?? "").trim()));
+  const notes = progressionEntries.filter((entry) => Boolean((entry.note ?? "").trim()));
   const progressionPoints = progressionEntries.map((entry) => ({ x: Date.parse(`${entry.date}T00:00:00Z`), y: getSnapshotTotals(entry).netWorth }));
   const hardCapitalPoints = progressionEntries.map((entry) => ({ x: Date.parse(`${entry.date}T00:00:00Z`), y: getSnapshotTotals(entry).hardCapital }));
   const progressionAxis = getNiceAxisBounds([...progressionPoints, ...hardCapitalPoints].map((point) => point.y));
@@ -142,7 +142,7 @@ export function Charts({ response, dataset, masked, themeMode, chartRange, onCha
             const hcPoint = tooltip.dataPoints.find((dp) => dp.datasetIndex === 1);
             const nwVal = nwPoint ? Number(nwPoint.parsed.y) : null;
             const hcVal = hcPoint ? Number(hcPoint.parsed.y) : null;
-            const note = entry?.expensesNote?.trim();
+            const note = entry?.note?.trim();
 
             let html = `<div class="apple-chart-tooltip-date">${dateText}</div>`;
             html += `<div class="apple-chart-tooltip-rows">`;
@@ -227,9 +227,9 @@ export function Charts({ response, dataset, masked, themeMode, chartRange, onCha
   };
 
   const allocationItems = latest ? [
-    ...ASSET_KEYS.map((asset) => ({ key: asset, label: ASSET_LABELS[asset], value: latest.marketAssets?.[asset]?.current ?? 0 })),
+    ...ASSET_KEYS.map((asset) => ({ key: asset, label: ASSET_LABELS[asset], value: latest.investments?.[asset]?.current ?? 0 })),
     { key: "liquid", label: "Cash buffer", value: latestTotals?.liquidBuffer ?? 0 },
-    { key: "other", label: "Deposits + wallet", value: (latest.hardAssets?.fd ?? 0) + (latest.hardAssets?.stocksWallet ?? 0) }
+    { key: "other", label: "Deposits + wallet", value: (latest.fixed?.fd ?? 0) + (latest.fixed?.cashWallet ?? 0) }
   ].filter((item) => item.value > 0).sort((a, b) => b.value - a.value) : [];
   const allocationTotal = latestTotals?.netWorth ?? 0;
   const largestAllocation = allocationTotal > 0 ? allocationItems[0] : null;

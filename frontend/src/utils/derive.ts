@@ -3,21 +3,21 @@ import { ASSET_KEYS } from "./config";
 import { getSnapshotTotals, selectPeriod } from "./insights";
 
 export function buildLocalDataResponse(dataset: Dataset, range: RangeKey, sync: SyncMetadata | null): DataResponse {
-  const entries = [...dataset.entries].sort((a, b) => a.date.localeCompare(b.date));
-  const period = selectPeriod(entries, { kind: "preset", range });
+  const snapshots = [...dataset.snapshots].sort((a, b) => a.date.localeCompare(b.date));
+  const period = selectPeriod(snapshots, { kind: "preset", range });
   const derived: Record<string, DerivedMetric> = {};
   let previousNetWorth: number | null = null;
 
-  for (const entry of entries) {
-    const totals = getSnapshotTotals(entry);
+  for (const snap of snapshots) {
+    const totals = getSnapshotTotals(snap);
     const allocationByAsset: Record<string, number> = {};
     for (const asset of ASSET_KEYS) {
-      allocationByAsset[asset] = totals.netWorth > 0 ? (entry.marketAssets?.[asset]?.current ?? 0) / totals.netWorth : 0;
+      allocationByAsset[asset] = totals.netWorth > 0 ? (snap.investments?.[asset]?.current ?? 0) / totals.netWorth : 0;
     }
     allocationByAsset.liquid = totals.netWorth > 0 ? totals.liquidBuffer / totals.netWorth : 0;
-    allocationByAsset.fd = totals.netWorth > 0 ? (entry.hardAssets?.fd ?? 0) / totals.netWorth : 0;
-    allocationByAsset.stocksWallet = totals.netWorth > 0 ? (entry.hardAssets?.stocksWallet ?? 0) / totals.netWorth : 0;
-    derived[entry.id] = {
+    allocationByAsset.fd = totals.netWorth > 0 ? (snap.fixed?.fd ?? 0) / totals.netWorth : 0;
+    allocationByAsset.cashWallet = totals.netWorth > 0 ? (snap.fixed?.cashWallet ?? 0) / totals.netWorth : 0;
+    derived[snap.date] = {
       hardCapital: totals.hardCapital,
       currentNetWorth: totals.netWorth,
       unrealizedGain: totals.unrealizedGain,
@@ -26,17 +26,17 @@ export function buildLocalDataResponse(dataset: Dataset, range: RangeKey, sync: 
       employerEquityExposure: totals.employerEquityExposure,
       netWorthAddition: previousNetWorth === null ? null : totals.netWorth - previousNetWorth,
       allocationByAsset,
-      monthLabel: entry.date
+      monthLabel: snap.date
     };
     previousNetWorth = totals.netWorth;
   }
 
   const latest = period.latest;
-  const metric = latest ? derived[latest.id] : null;
+  const metric = latest ? derived[latest.date] : null;
   const summary: SummaryMetric = {
     rangeKey: range,
     entryCount: period.entries.length,
-    latestMonth: latest?.id ?? "",
+    latestMonth: latest?.date ?? "",
     latestNetWorth: metric?.currentNetWorth ?? 0,
     latestHardCapital: metric?.hardCapital ?? 0,
     latestLiquidBuffer: metric?.liquidBuffer ?? 0,
@@ -45,9 +45,9 @@ export function buildLocalDataResponse(dataset: Dataset, range: RangeKey, sync: 
     totalUnrealized: metric?.unrealizedGain ?? 0
   };
   return {
-    dataset: { ...dataset, entries },
+    dataset: { ...dataset, snapshots },
     derived,
-    visibleEntryIds: period.entries.map((entry) => entry.id),
+    visibleEntryIds: period.entries.map((entry) => entry.date),
     summary,
     range: { key: range, label: range === "ALL" ? "All time" : `Last ${range}` },
     sync: sync ?? { fileExists: false, fileUpdated: "", fileCurrency: dataset.meta.currency }
