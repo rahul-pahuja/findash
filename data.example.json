@@ -17,6 +17,10 @@
           "invested": 15000,
           "current": 16600
         },
+        "espp": {
+          "invested": 0,
+          "current": 0
+        },
         "mutualFunds": {
           "invested": 180000,
           "current": 192500
@@ -24,6 +28,10 @@
         "nps": {
           "invested": 70000,
           "current": 74200
+        },
+        "rsu": {
+          "invested": 0,
+          "current": 0
         },
         "stockMarket": {
           "invested": 55000,
@@ -49,6 +57,10 @@
           "invested": 15200,
           "current": 19300
         },
+        "espp": {
+          "invested": 0,
+          "current": 0
+        },
         "mutualFunds": {
           "invested": 188000,
           "current": 205400
@@ -56,6 +68,10 @@
         "nps": {
           "invested": 75000,
           "current": 80200
+        },
+        "rsu": {
+          "invested": 0,
+          "current": 0
         },
         "stockMarket": {
           "invested": 55500,
@@ -81,6 +97,10 @@
           "invested": 17100,
           "current": 19300
         },
+        "espp": {
+          "invested": 0,
+          "current": 0
+        },
         "mutualFunds": {
           "invested": 196000,
           "current": 231000
@@ -88,6 +108,10 @@
         "nps": {
           "invested": 80000,
           "current": 88500
+        },
+        "rsu": {
+          "invested": 0,
+          "current": 0
         },
         "stockMarket": {
           "invested": 56000,
@@ -113,6 +137,10 @@
           "invested": 18000,
           "current": 18300
         },
+        "espp": {
+          "invested": 0,
+          "current": 0
+        },
         "mutualFunds": {
           "invested": 204000,
           "current": 218500
@@ -120,6 +148,10 @@
         "nps": {
           "invested": 85000,
           "current": 92100
+        },
+        "rsu": {
+          "invested": 0,
+          "current": 0
         },
         "stockMarket": {
           "invested": 57000,
@@ -152,6 +184,10 @@
           "invested": 18200,
           "current": 17800
         },
+        "espp": {
+          "invested": 0,
+          "current": 0
+        },
         "mutualFunds": {
           "invested": 212000,
           "current": 236800
@@ -159,6 +195,10 @@
         "nps": {
           "invested": 90000,
           "current": 98700
+        },
+        "rsu": {
+          "invested": 0,
+          "current": 0
         },
         "stockMarket": {
           "invested": 57500,
@@ -184,6 +224,10 @@
           "invested": 16900,
           "current": 16200
         },
+        "espp": {
+          "invested": 0,
+          "current": 0
+        },
         "mutualFunds": {
           "invested": 220000,
           "current": 214100
@@ -191,6 +235,10 @@
         "nps": {
           "invested": 95000,
           "current": 101200
+        },
+        "rsu": {
+          "invested": 0,
+          "current": 0
         },
         "stockMarket": {
           "invested": 58000,
@@ -216,6 +264,10 @@
           "invested": 17600,
           "current": 17400
         },
+        "espp": {
+          "invested": 0,
+          "current": 0
+        },
         "mutualFunds": {
           "invested": 228000,
           "current": 227600
@@ -223,6 +275,10 @@
         "nps": {
           "invested": 100000,
           "current": 106400
+        },
+        "rsu": {
+          "invested": 0,
+          "current": 0
         },
         "stockMarket": {
           "invested": 58500,
@@ -248,6 +304,10 @@
           "invested": 18400,
           "current": 19600
         },
+        "espp": {
+          "invested": 0,
+          "current": 0
+        },
         "mutualFunds": {
           "invested": 236000,
           "current": 245300
@@ -255,6 +315,10 @@
         "nps": {
           "invested": 105000,
           "current": 112900
+        },
+        "rsu": {
+          "invested": 0,
+          "current": 0
         },
         "stockMarket": {
           "invested": 59500,
@@ -280,6 +344,10 @@
           "invested": 19800,
           "current": 21400
         },
+        "espp": {
+          "invested": 0,
+          "current": 0
+        },
         "mutualFunds": {
           "invested": 244000,
           "current": 259400
@@ -287,6 +355,10 @@
         "nps": {
           "invested": 110000,
           "current": 118700
+        },
+        "rsu": {
+          "invested": 0,
+          "current": 0
         },
         "stockMarket": {
           "invested": 60500,
@@ -312,6 +384,10 @@
           "invested": 20400,
           "current": 20600
         },
+        "espp": {
+          "invested": 0,
+          "current": 0
+        },
         "mutualFunds": {
           "invested": 252000,
           "current": 247900
@@ -319,6 +395,10 @@
         "nps": {
           "invested": 115000,
           "current": 121800
+        },
+        "rsu": {
+          "invested": 0,
+          "current": 0
         },
         "stockMarket": {
           "invested": 61000,
@@ -357,6 +437,10 @@
           "invested": 21200,
           "current": 22100
         },
+        "espp": {
+          "invested": 0,
+          "current": 0
+        },
         "mutualFunds": {
           "invested": 260000,
           "current": 271200
@@ -364,6 +448,10 @@
         "nps": {
           "invested": 120000,
           "current": 129100
+        },
+        "rsu": {
+          "invested": 0,
+          "current": 0
         },
         "stockMarket": {
           "invested": 62000,
@@ -389,6 +477,10 @@
           "invested": 22600,
           "current": 24000
         },
+        "espp": {
+          "invested": 0,
+          "current": 0
+        },
         "mutualFunds": {
           "invested": 268000,
           "current": 283500
@@ -396,6 +488,10 @@
         "nps": {
           "invested": 125000,
           "current": 135400
+        },
+        "rsu": {
+          "invested": 0,
+          "current": 0
         },
         "stockMarket": {
           "invested": 63000,
@@ -421,6 +517,10 @@
           "invested": 23200,
           "current": 23500
         },
+        "espp": {
+          "invested": 0,
+          "current": 0
+        },
         "mutualFunds": {
           "invested": 276000,
           "current": 292100
@@ -428,6 +528,10 @@
         "nps": {
           "invested": 130000,
           "current": 140800
+        },
+        "rsu": {
+          "invested": 0,
+          "current": 0
         },
         "stockMarket": {
           "invested": 63500,
@@ -453,6 +557,10 @@
           "invested": 24700,
           "current": 25800
         },
+        "espp": {
+          "invested": 0,
+          "current": 0
+        },
         "mutualFunds": {
           "invested": 284000,
           "current": 301400
@@ -460,6 +568,10 @@
         "nps": {
           "invested": 135000,
           "current": 146300
+        },
+        "rsu": {
+          "invested": 0,
+          "current": 0
         },
         "stockMarket": {
           "invested": 64000,
@@ -485,6 +597,10 @@
           "invested": 25100,
           "current": 25200
         },
+        "espp": {
+          "invested": 0,
+          "current": 0
+        },
         "mutualFunds": {
           "invested": 292000,
           "current": 312700
@@ -492,6 +608,10 @@
         "nps": {
           "invested": 140000,
           "current": 152100
+        },
+        "rsu": {
+          "invested": 0,
+          "current": 0
         },
         "stockMarket": {
           "invested": 65000,
@@ -583,6 +703,48 @@
     "expectedMarketReturn": null,
     "showZeroReturnScenario": true,
     "emergencyFundTargetMonths": 6
+  },
+  "equityProfile": {
+    "employmentType": "salaried",
+    "companies": [
+      {
+        "id": "company-current-example",
+        "name": "Acme Corp",
+        "startDate": "2024-04-01",
+        "annualBaseSalary": 1800000,
+        "annualBonus": 250000,
+        "hasRsu": true,
+        "hasEspp": true,
+        "espp": {
+          "enabled": true,
+          "percentOfBase": 10,
+          "discountPercent": 15,
+          "offeringPeriodMonths": 6,
+          "startDate": "2024-07-01"
+        }
+      },
+      {
+        "id": "company-past-example",
+        "name": "Previous Tech",
+        "startDate": "2021-06-01",
+        "endDate": "2024-03-31",
+        "annualBaseSalary": 1200000,
+        "annualBonus": 100000
+      }
+    ],
+    "rsuGrants": [
+      {
+        "id": "grant-joining-example",
+        "label": "Joining grant",
+        "company": "Acme Corp",
+        "grantDate": "2024-04-01",
+        "totalValue": 800000,
+        "cliffMonths": 12,
+        "cliffPercent": 25,
+        "vestCadence": "monthly",
+        "totalMonths": 48
+      }
+    ]
   },
   "preferences": {
     "version": 2,
