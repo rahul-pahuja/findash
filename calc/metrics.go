@@ -18,27 +18,29 @@ var RangeMonths = map[string]int{
 }
 
 type DerivedMetric struct {
-	HardCapital         float64            `json:"hardCapital"`
-	CurrentNetWorth     float64            `json:"currentNetWorth"`
-	UnrealizedGain      float64            `json:"unrealizedGain"`
-	LiquidBuffer        float64            `json:"liquidBuffer"`
-	MarketExposure      float64            `json:"marketExposure"`
-	NetWorthAddition    *float64           `json:"netWorthAddition"`
-	AllocationByAsset   map[string]float64 `json:"allocationByAsset"`
-	MonthLabel          string             `json:"monthLabel"`
-	VisibleRangeKey     string             `json:"visibleRangeKey,omitempty"`
-	LatestVisibleRecord bool               `json:"latestVisibleRecord,omitempty"`
+	HardCapital            float64            `json:"hardCapital"`
+	CurrentNetWorth        float64            `json:"currentNetWorth"`
+	UnrealizedGain         float64            `json:"unrealizedGain"`
+	LiquidBuffer           float64            `json:"liquidBuffer"`
+	MarketExposure         float64            `json:"marketExposure"`
+	EmployerEquityExposure float64            `json:"employerEquityExposure"`
+	NetWorthAddition       *float64           `json:"netWorthAddition"`
+	AllocationByAsset      map[string]float64 `json:"allocationByAsset"`
+	MonthLabel             string             `json:"monthLabel"`
+	VisibleRangeKey        string             `json:"visibleRangeKey,omitempty"`
+	LatestVisibleRecord    bool               `json:"latestVisibleRecord,omitempty"`
 }
 
 type SummaryMetric struct {
-	RangeKey           string             `json:"rangeKey"`
-	EntryCount         int                `json:"entryCount"`
-	LatestMonth        string             `json:"latestMonth"`
-	LatestNetWorth     float64            `json:"latestNetWorth"`
-	LatestHardCapital  float64            `json:"latestHardCapital"`
-	LatestLiquidBuffer float64            `json:"latestLiquidBuffer"`
-	AllocationByAsset  map[string]float64 `json:"allocationByAsset"`
-	TotalUnrealized    float64            `json:"totalUnrealized"`
+	RangeKey                     string             `json:"rangeKey"`
+	EntryCount                   int                `json:"entryCount"`
+	LatestMonth                  string             `json:"latestMonth"`
+	LatestNetWorth               float64            `json:"latestNetWorth"`
+	LatestHardCapital            float64            `json:"latestHardCapital"`
+	LatestLiquidBuffer           float64            `json:"latestLiquidBuffer"`
+	LatestEmployerEquityExposure float64            `json:"latestEmployerEquityExposure"`
+	AllocationByAsset            map[string]float64 `json:"allocationByAsset"`
+	TotalUnrealized              float64            `json:"totalUnrealized"`
 }
 
 type DataResponse struct {
@@ -97,20 +99,24 @@ func ComputeDerived(data store.Dataset) map[string]DerivedMetric {
 				allocation[asset] = value.Current / currentNetWorth
 			}
 		}
+		employerEquityExposure := 0.0
 		if currentNetWorth > 0 {
+			employerEquityValue := entry.MarketAssets["rsu"].Current + entry.MarketAssets["espp"].Current
+			employerEquityExposure = employerEquityValue / currentNetWorth
 			allocation["liquid"] = (entry.Liquid.Bank + entry.Liquid.Sodexo) / currentNetWorth
 			allocation["fd"] = entry.HardAssets.FD / currentNetWorth
 			allocation["stocksWallet"] = entry.HardAssets.StocksWallet / currentNetWorth
 		}
 
 		metric := DerivedMetric{
-			HardCapital:       hardCapital,
-			CurrentNetWorth:   currentNetWorth,
-			UnrealizedGain:    currentNetWorth - hardCapital,
-			LiquidBuffer:      entry.Liquid.Bank + entry.Liquid.Sodexo,
-			MarketExposure:    marketExposure,
-			AllocationByAsset: allocation,
-			MonthLabel:        entry.ID,
+			HardCapital:            hardCapital,
+			CurrentNetWorth:        currentNetWorth,
+			UnrealizedGain:         currentNetWorth - hardCapital,
+			LiquidBuffer:           entry.Liquid.Bank + entry.Liquid.Sodexo,
+			MarketExposure:         marketExposure,
+			EmployerEquityExposure: employerEquityExposure,
+			AllocationByAsset:      allocation,
+			MonthLabel:             entry.ID,
 		}
 
 		if previous != nil {
@@ -184,6 +190,7 @@ func BuildDataResponse(data store.Dataset, rangeKey string, sync store.SyncMetad
 		summary.LatestNetWorth = lastDerived.CurrentNetWorth
 		summary.LatestHardCapital = lastDerived.HardCapital
 		summary.LatestLiquidBuffer = lastDerived.LiquidBuffer
+		summary.LatestEmployerEquityExposure = lastDerived.EmployerEquityExposure
 		summary.AllocationByAsset = lastDerived.AllocationByAsset
 		summary.TotalUnrealized = lastDerived.UnrealizedGain
 	}

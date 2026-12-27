@@ -16,7 +16,7 @@ const CurrentSchemaVersion = 2
 
 var (
 	ErrInvalidDataset = errors.New("invalid dataset")
-	assetOrder        = []string{"mutualFunds", "nps", "stockMarket", "crypto"}
+	assetOrder        = []string{"mutualFunds", "nps", "stockMarket", "crypto", "rsu", "espp"}
 )
 
 type Dataset struct {
@@ -27,6 +27,7 @@ type Dataset struct {
 	ExpenseHistory []EffectiveDatedAmount `json:"expenseHistory"`
 	Goals          []Goal                 `json:"goals"`
 	Settings       UserSettings           `json:"settings"`
+	EquityProfile  *EquityProfile         `json:"equityProfile,omitempty"`
 	Preferences    json.RawMessage        `json:"preferences,omitempty"`
 }
 
@@ -94,6 +95,44 @@ type UserSettings struct {
 	ExpectedMarketReturn      *float64 `json:"expectedMarketReturn"`
 	ShowZeroReturnScenario    bool     `json:"showZeroReturnScenario"`
 	EmergencyFundTargetMonths int      `json:"emergencyFundTargetMonths"`
+}
+
+type EquityProfile struct {
+	EmploymentType string          `json:"employmentType,omitempty"` // "salaried" | "self"
+	Companies      []CompanyRecord `json:"companies,omitempty"`
+	RsuGrants      []RsuGrant      `json:"rsuGrants,omitempty"`
+}
+
+type CompanyRecord struct {
+	ID               string    `json:"id"`
+	Name             string    `json:"name"`
+	StartDate        string    `json:"startDate"`
+	EndDate          string    `json:"endDate,omitempty"` // empty = current company
+	AnnualBaseSalary float64   `json:"annualBaseSalary,omitempty"`
+	AnnualBonus      float64   `json:"annualBonus,omitempty"`
+	HasRsu           bool      `json:"hasRsu,omitempty"`
+	HasEspp          bool      `json:"hasEspp,omitempty"`
+	Espp             *EsppPlan `json:"espp,omitempty"`
+}
+
+type EsppPlan struct {
+	Enabled              bool    `json:"enabled"`
+	PercentOfBase        float64 `json:"percentOfBase"`
+	DiscountPercent      float64 `json:"discountPercent"`
+	OfferingPeriodMonths int     `json:"offeringPeriodMonths"`
+	StartDate            string  `json:"startDate,omitempty"`
+}
+
+type RsuGrant struct {
+	ID           string  `json:"id"`
+	Label        string  `json:"label"`
+	Company      string  `json:"company,omitempty"`
+	GrantDate    string  `json:"grantDate"`
+	TotalValue   float64 `json:"totalValue"`
+	CliffMonths  int     `json:"cliffMonths"`
+	CliffPercent float64 `json:"cliffPercent"`
+	VestCadence  string  `json:"vestCadence"`
+	TotalMonths  int     `json:"totalMonths"`
 }
 
 type LiquidAssets struct {
@@ -297,9 +336,81 @@ func ValidateDataset(data *Dataset) error {
 			}
 		}
 	}
+	if err := validateEquityProfile(data.EquityProfile); err != nil {
+		return err
+	}
 	sort.Slice(data.IncomeHistory, func(i, j int) bool { return data.IncomeHistory[i].From < data.IncomeHistory[j].From })
 	sort.Slice(data.ExpenseHistory, func(i, j int) bool { return data.ExpenseHistory[i].From < data.ExpenseHistory[j].From })
 	sortEntries(data.Entries)
+	return nil
+}
+
+func validateEquityProfile(profile *EquityProfile) error {
+	if profile == nil {
+		return nil
+	}
+	if profile.EmploymentType != "" && profile.EmploymentType != "salaried" && profile.EmploymentType != "self" {
+		return fmt.Errorf("%w: employment type must be salaried or self", ErrInvalidDataset)
+	}
+	seenCompanies := map[string]bool{}
+	for _, company := range profile.Companies {
+		if strings.TrimSpace(company.ID) == "" || seenCompanies[company.ID] || strings.TrimSpace(company.Name) == "" {
+			return fmt.Errorf("%w: companies need unique IDs and names", ErrInvalidDataset)
+		}
+		seenCompanies[company.ID] = true
+		if _, err := time.Parse("2006-01-02", company.StartDate); err != nil {
+			return fmt.Errorf("%w: invalid start date for company %s", ErrInvalidDataset, company.ID)
+		}
+		if company.EndDate != "" {
+			if _, err := time.Parse("2006-01-02", company.EndDate); err != nil {
+				return fmt.Errorf("%w: invalid end date for company %s", ErrInvalidDataset, company.ID)
+			}
+			if company.EndDate < company.StartDate {
+				return fmt.Errorf("%w: company end date cannot precede start date", ErrInvalidDataset)
+			}
+		}
+		if company.AnnualBaseSalary < 0 || company.AnnualBonus < 0 {
+			return fmt.Errorf("%w: company base salary and bonus cannot be negative", ErrInvalidDataset)
+		}
+		if espp := company.Espp; espp != nil {
+			if espp.PercentOfBase < 0 || espp.PercentOfBase > 100 {
+				return fmt.Errorf("%w: ESPP percent of base must be between 0 and 100", ErrInvalidDataset)
+			}
+			if espp.DiscountPercent < 0 || espp.DiscountPercent >= 100 {
+				return fmt.Errorf("%w: ESPP discount percent must be between 0 and 100", ErrInvalidDataset)
+			}
+			if espp.OfferingPeriodMonths < 0 {
+				return fmt.Errorf("%w: ESPP offering period months cannot be negative", ErrInvalidDataset)
+			}
+			if espp.StartDate != "" {
+				if _, err := time.Parse("2006-01-02", espp.StartDate); err != nil {
+					return fmt.Errorf("%w: invalid ESPP start date", ErrInvalidDataset)
+				}
+			}
+		}
+	}
+	seenGrants := map[string]bool{}
+	for _, grant := range profile.RsuGrants {
+		if strings.TrimSpace(grant.ID) == "" || seenGrants[grant.ID] || strings.TrimSpace(grant.Label) == "" {
+			return fmt.Errorf("%w: RSU grants need unique IDs and labels", ErrInvalidDataset)
+		}
+		seenGrants[grant.ID] = true
+		if _, err := time.Parse("2006-01-02", grant.GrantDate); err != nil {
+			return fmt.Errorf("%w: invalid RSU grant date for %s", ErrInvalidDataset, grant.ID)
+		}
+		if grant.TotalValue < 0 || grant.TotalMonths <= 0 {
+			return fmt.Errorf("%w: RSU grant value cannot be negative and total months must be positive", ErrInvalidDataset)
+		}
+		if grant.CliffMonths < 0 || grant.CliffMonths > grant.TotalMonths {
+			return fmt.Errorf("%w: RSU cliff months must be between 0 and total months", ErrInvalidDataset)
+		}
+		if grant.CliffPercent < 0 || grant.CliffPercent > 100 {
+			return fmt.Errorf("%w: RSU cliff percent must be between 0 and 100", ErrInvalidDataset)
+		}
+		if grant.VestCadence != "monthly" && grant.VestCadence != "quarterly" && grant.VestCadence != "annual" {
+			return fmt.Errorf("%w: RSU vest cadence must be monthly, quarterly, or annual", ErrInvalidDataset)
+		}
+	}
 	return nil
 }
 
