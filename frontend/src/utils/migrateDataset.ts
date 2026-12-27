@@ -44,6 +44,10 @@ export function migrateDataset(input: unknown): Dataset {
     ? oldPreferences.notifications
     : {};
 
+  const equityProfile = raw.equityProfile && typeof raw.equityProfile === "object"
+    ? raw.equityProfile as Dataset["equityProfile"]
+    : undefined;
+
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     entries,
@@ -52,6 +56,7 @@ export function migrateDataset(input: unknown): Dataset {
     expenseHistory: Array.isArray(raw.expenseHistory) ? raw.expenseHistory as Dataset["expenseHistory"] : [],
     goals: Array.isArray(raw.goals) ? raw.goals as Dataset["goals"] : migratedGoal,
     settings: { ...DEFAULT_USER_SETTINGS, ...(raw.settings && typeof raw.settings === "object" ? raw.settings as Partial<UserSettings> : {}) },
+    ...(equityProfile ? { equityProfile } : {}),
     preferences: { version: 2, notifications: notifications as NonNullable<Dataset["preferences"]>["notifications"] }
   };
 }

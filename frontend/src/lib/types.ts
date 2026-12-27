@@ -14,7 +14,49 @@ export interface Dataset {
   expenseHistory: EffectiveDatedAmount[];
   goals: Goal[];
   settings: UserSettings;
+  equityProfile?: EquityProfile;
   preferences?: DatasetPreferences;
+}
+
+export type RsuVestCadence = "monthly" | "quarterly" | "annual";
+export type EmploymentType = "salaried" | "self";
+
+export interface EsppPlan {
+  enabled: boolean;
+  percentOfBase: number;
+  discountPercent: number;
+  offeringPeriodMonths: number;
+  startDate?: string;
+}
+
+export interface CompanyRecord {
+  id: string;
+  name: string;
+  startDate: string;
+  endDate?: string;
+  annualBaseSalary?: number;
+  annualBonus?: number;
+  hasRsu?: boolean;
+  hasEspp?: boolean;
+  espp?: EsppPlan;
+}
+
+export interface RsuGrant {
+  id: string;
+  label: string;
+  company?: string;
+  grantDate: string;
+  totalValue: number;
+  cliffMonths: number;
+  cliffPercent: number;
+  vestCadence: RsuVestCadence;
+  totalMonths: number;
+}
+
+export interface EquityProfile {
+  employmentType?: EmploymentType;
+  companies?: CompanyRecord[];
+  rsuGrants?: RsuGrant[];
 }
 
 export interface DatasetPreferences {
@@ -88,6 +130,7 @@ export interface DerivedMetric {
   unrealizedGain: number;
   liquidBuffer: number;
   marketExposure: number;
+  employerEquityExposure: number;
   netWorthAddition: number | null;
   allocationByAsset: Record<string, number>;
   monthLabel: string;
@@ -100,6 +143,7 @@ export interface SummaryMetric {
   latestNetWorth: number;
   latestHardCapital: number;
   latestLiquidBuffer: number;
+  latestEmployerEquityExposure: number;
   allocationByAsset: Record<string, number>;
   totalUnrealized: number;
 }

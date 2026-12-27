@@ -16,3 +16,37 @@ test("migrates legacy snapshot fields and the optional target into schema v2", (
   assert.equal(migrated.preferences?.notifications?.dismissedGapMonth, "2025-02");
   assert.equal(migrated.settings.appearance, "auto");
 });
+
+test("preserves equityProfile through migrateDataset", () => {
+  const equityProfile = {
+    employmentType: "salaried",
+    companies: [{
+      id: "c1",
+      name: "Acme Corp",
+      startDate: "2024-04-01",
+      annualBaseSalary: 1800000,
+      annualBonus: 250000,
+      hasRsu: true,
+      hasEspp: true,
+      espp: { enabled: true, percentOfBase: 10, discountPercent: 15, offeringPeriodMonths: 6, startDate: "2024-07-01" }
+    }],
+    rsuGrants: [{
+      id: "g1",
+      label: "Joining grant",
+      company: "Acme Corp",
+      grantDate: "2024-04-01",
+      totalValue: 800000,
+      cliffMonths: 12,
+      cliffPercent: 25,
+      vestCadence: "monthly",
+      totalMonths: 48
+    }]
+  };
+  const migrated = migrateDataset({
+    schemaVersion: 2,
+    entries: [],
+    meta: { currency: "INR", created: "2025-01-01", lastUpdated: "2025-01-01" },
+    equityProfile
+  });
+  assert.deepEqual(migrated.equityProfile, equityProfile);
+});
