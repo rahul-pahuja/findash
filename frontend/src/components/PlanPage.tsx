@@ -4,9 +4,9 @@ import type { Dataset, EffectiveDatedAmount, Goal } from "../lib/types";
 import { formatCompactCurrency, formatCurrency, formatDateLabel, formatLakhsPerMonth, formatSigned, formatSignedPercent } from "../utils/format";
 import { computeEsppProjection, getCurrentCompany, sortCompaniesNewestFirst, summarizeRsuGrants } from "../utils/equitySchedule";
 import { getRegularCapitalPace, getSnapshotTotals } from "../utils/insights";
-import { estimateMonthYear, goalStatus, projectedMonths, reachedGoalStatus, requiredMonthlyAmount, type GoalStatus } from "../utils/goalProjection";
+import { buildPostTaxEquityInflows, estimateMonthYear, goalStatus, projectedMonths, projectedMonthsWithEquity, reachedGoalStatus, requiredMonthlyAmount, type GoalStatus } from "../utils/goalProjection";
 import { CompactCurrency } from "./CompactCurrency";
-import { SwitchControl } from "./FormControls";
+import { SegmentedControl, SwitchControl } from "./FormControls";
 import { GoalTimeline, type GoalProjectionView } from "./GoalTimeline";
 import { DatePickerModal } from "./DatePickerModal";
 import { AlertModal } from "./AlertModal";
@@ -21,7 +21,7 @@ interface Props {
   onOpenSettings?: () => void;
 }
 
-type PlanModal = "incomeHistory" | "expenseHistory" | "marketReturn" | "emergencyFund";
+type PlanModal = "incomeHistory" | "expenseHistory" | "marketReturn" | "emergencyFund" | "equityProjection";
 type GoalSheet = { mode: "add" } | { mode: "edit"; id: string } | null;
 
 export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading, onChange, onOpenSnapshots, onOpenSettings }: Props) {
@@ -42,6 +42,11 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
   const [returnMode, setReturnMode] = useState<"observed" | "custom">("observed");
   const [showZeroReturnScenarioDraft, setShowZeroReturnScenarioDraft] = useState(true);
   const [emergencyFundTargetDraft, setEmergencyFundTargetDraft] = useState("");
+  const [includeEquityDraft, setIncludeEquityDraft] = useState(false);
+  const [rsuTaxDraft, setRsuTaxDraft] = useState("30");
+  const [esppTaxDraft, setEsppTaxDraft] = useState("30");
+  const [rsuReturnDraft, setRsuReturnDraft] = useState("0");
+  const [esppReturnDraft, setEsppReturnDraft] = useState("0");
   const [activeModal, setActiveModal] = useState<PlanModal | null>(null);
   const [datePickerTarget, setDatePickerTarget] = useState<"goal" | "income" | "expense" | null>(null);
   const [datePickerAnchor, setDatePickerAnchor] = useState<HTMLElement | null>(null);
@@ -85,11 +90,32 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
 
   const expectedReturn = dataset.settings.expectedMarketReturn;
   const showZeroScenario = dataset.settings.showZeroReturnScenario && expectedReturn !== null && expectedReturn !== 0;
+  const includeUpcomingEquity = Boolean(dataset.settings.includeUpcomingEquity);
+  const rsuTaxPercent = dataset.settings.rsuTaxPercent ?? 30;
+  const esppTaxPercent = dataset.settings.esppTaxPercent ?? 30;
+  const rsuAnnualReturn = dataset.settings.rsuAnnualReturn ?? 0;
+  const esppAnnualReturn = dataset.settings.esppAnnualReturn ?? 0;
+  const hasFutureEquity = rsuSummary.upcomingEvents.length > 0 || Boolean(esppProjection?.nextPurchaseDate && esppProjection.discountGainPerOffering > 0);
+  const equityInflows = useMemo(() => {
+    if (!hasFutureEquity) return [];
+    return buildPostTaxEquityInflows(
+      rsuSummary.upcomingEvents.map((event) => ({ date: event.date, amount: event.amount })),
+      esppProjection?.nextPurchaseDate ?? null,
+      esppProjection?.discountGainPerOffering ?? 0,
+      currentCompany?.espp?.offeringPeriodMonths ?? 6,
+      rsuTaxPercent,
+      esppTaxPercent,
+      300,
+      rsuAnnualReturn,
+      esppAnnualReturn,
+      asOfDate
+    );
+  }, [hasFutureEquity, rsuSummary.upcomingEvents, esppProjection?.nextPurchaseDate, esppProjection?.discountGainPerOffering, currentCompany?.espp?.offeringPeriodMonths, rsuTaxPercent, esppTaxPercent, rsuAnnualReturn, esppAnnualReturn, asOfDate]);
   const projectionPace = pace6 && pace6.amountPerMonth > 0 ? pace6.amountPerMonth : null;
   const hasPace = projectionPace !== null && entries.length >= 2;
   const goals = useMemo(() => dataset.goals ?? [], [dataset.goals]);
 
-  const goalViews = useMemo<Array<GoalProjectionView & { status: GoalStatus | null; required: number | null }>>(() => {
+  const goalViews = useMemo<Array<GoalProjectionView & { status: GoalStatus | null; required: number | null; withEquity: { months: number; label: string; monthsSaved: number | null } | null }>>(() => {
     if (!latest || !totals) return [];
     const crossing = (goal: Goal, annualRate: number) => {
       if (projectionPace === null) return null;
@@ -98,14 +124,26 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
       return { months, label: estimateMonthYear(latest.date, months) ?? "" };
     };
     return goals.map((goal) => {
-      const expected = expectedReturn !== null ? crossing(goal, expectedReturn) : crossing(goal, 0);
+      const rate = expectedReturn ?? 0;
+      const expected = crossing(goal, rate);
       const zero = expectedReturn !== null && showZeroScenario ? crossing(goal, 0) : null;
       const primaryCrossing = expected ?? zero;
       const status = !hasPace || !primaryCrossing || !goal.targetDate ? null : goalStatus(primaryCrossing.months, goal.targetDate, latest.date);
-      const required = goal.targetDate ? requiredMonthlyAmount(totals.netWorth, goal.targetAmount, expectedReturn ?? 0, latest.date, goal.targetDate) : null;
-      return { goal, expected, zero, status, required };
+      const required = goal.targetDate ? requiredMonthlyAmount(totals.netWorth, goal.targetAmount, rate, latest.date, goal.targetDate) : null;
+      let withEquity: { months: number; label: string; monthsSaved: number | null } | null = null;
+      if (includeUpcomingEquity && equityInflows.length > 0 && projectionPace !== null) {
+        const eqMonths = projectedMonthsWithEquity(totals.netWorth, goal.targetAmount, projectionPace, rate, latest.date, equityInflows);
+        if (eqMonths !== null) {
+          withEquity = {
+            months: eqMonths,
+            label: estimateMonthYear(latest.date, eqMonths) ?? "",
+            monthsSaved: expected ? expected.months - eqMonths : null
+          };
+        }
+      }
+      return { goal, expected, zero, status, required, withEquity };
     });
-  }, [goals, latest, totals, projectionPace, expectedReturn, showZeroScenario, hasPace]);
+  }, [goals, latest, totals, projectionPace, expectedReturn, showZeroScenario, hasPace, includeUpcomingEquity, equityInflows]);
 
   const activeViews = useMemo(() => {
     const currentNetWorth = totals?.netWorth ?? 0;
@@ -311,6 +349,47 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
     setActiveModal(null);
   }
 
+  function openEquityProjectionModal() {
+    setIncludeEquityDraft(includeUpcomingEquity);
+    setRsuTaxDraft(String(rsuTaxPercent));
+    setEsppTaxDraft(String(esppTaxPercent));
+    setRsuReturnDraft(String(rsuAnnualReturn));
+    setEsppReturnDraft(String(esppAnnualReturn));
+    setActiveModal("equityProjection");
+  }
+
+  function saveEquityProjection(event: FormEvent) {
+    event.preventDefault();
+    const rsuTax = Number(rsuTaxDraft);
+    const esppTax = Number(esppTaxDraft);
+    const rsuRet = Number(rsuReturnDraft || "0");
+    const esppRet = Number(esppReturnDraft || "0");
+    if (!Number.isFinite(rsuTax) || rsuTax < 0 || rsuTax > 100) return;
+    if (!Number.isFinite(esppTax) || esppTax < 0 || esppTax > 100) return;
+    if (!Number.isFinite(rsuRet) || rsuRet <= -100) return;
+    if (!Number.isFinite(esppRet) || esppRet <= -100) return;
+    onChange({
+      ...dataset,
+      settings: {
+        ...dataset.settings,
+        includeUpcomingEquity: includeEquityDraft,
+        rsuTaxPercent: rsuTax,
+        esppTaxPercent: esppTax,
+        rsuAnnualReturn: rsuRet,
+        esppAnnualReturn: esppRet
+      }
+    });
+    setActiveModal(null);
+  }
+
+  function setIncludeUpcomingEquity(enabled: boolean) {
+    if (enabled === includeUpcomingEquity) return;
+    onChange({
+      ...dataset,
+      settings: { ...dataset.settings, includeUpcomingEquity: enabled }
+    });
+  }
+
   const parsedGoalAmount = Number(amount.replace(/,/g, ""));
   const canSaveGoal = Boolean(name.trim() && Number.isFinite(parsedGoalAmount) && parsedGoalAmount > 0);
 
@@ -322,6 +401,18 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
           <h2 id="goals-heading">Goals</h2>
           <p>{goalsSubtitle}</p>
         </div>
+        {latest && hasPace && hasFutureEquity ? (
+          <SegmentedControl
+            className="goal-equity-toggle"
+            ariaLabel="Goal projection scenario"
+            value={includeUpcomingEquity ? "equity" : "baseline"}
+            onChange={(next) => setIncludeUpcomingEquity(next === "equity")}
+            options={[
+              { value: "baseline", label: "Baseline" },
+              { value: "equity", label: "+ Equity" }
+            ]}
+          />
+        ) : null}
       </div>
 
       {!latest || !totals ? null : <>
@@ -344,9 +435,12 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
             <span className="goal-legend-item"><i className="goal-legend-diamond" aria-hidden="true" />Your target date</span>
           ) : null}
           <span className="goal-legend-item"><i className="goal-legend-ring" aria-hidden="true" />Projected date</span>
+          {includeUpcomingEquity && hasFutureEquity ? (
+            <span className="goal-legend-item"><i className="goal-legend-line is-equity" aria-hidden="true" />With post-tax equity</span>
+          ) : null}
         </div> : null}
 
-        {goals.length ? <GoalTimeline projections={goalViews} drawnIds={drawnIds} current={totals.netWorth} latestDate={latest.date} pace={hasPace ? projectionPace : null} expectedReturn={expectedReturn} showZeroScenario={showZeroScenario} masked={masked} canProject={hasPace} hoveredId={hoveredGoalId} onHoverGoal={setHoveredGoalId} /> : null}
+        {goals.length ? <GoalTimeline projections={goalViews} drawnIds={drawnIds} current={totals.netWorth} latestDate={latest.date} pace={hasPace ? projectionPace : null} expectedReturn={expectedReturn} showZeroScenario={showZeroScenario} includeUpcomingEquity={includeUpcomingEquity} equityInflows={equityInflows} masked={masked} canProject={hasPace} hoveredId={hoveredGoalId} onHoverGoal={setHoveredGoalId} /> : null}
 
         {hasPace ? (
           expectedReturn === null ? (
@@ -391,7 +485,16 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
                 </td>
                 <td>
                   {hasPace && projectedCrossing ? (
-                    <><strong>{projectedCrossing.label}</strong><small>{expectedReturn !== null ? `at ${(expectedReturn * 100).toFixed(1)}% a year` : "at your current pace"}</small></>
+                    <>
+                      <strong>{projectedCrossing.label}</strong>
+                      <small>{expectedReturn !== null ? `at ${(expectedReturn * 100).toFixed(1)}% a year` : "at your current pace"}</small>
+                      {includeUpcomingEquity && view.withEquity ? (
+                        <small className="goal-equity-comparison">
+                          w/ equity: {view.withEquity.label}
+                          {view.withEquity.monthsSaved && view.withEquity.monthsSaved > 0 ? ` (${view.withEquity.monthsSaved}m sooner)` : ""}
+                        </small>
+                      ) : null}
+                    </>
                   ) : (
                     <><strong>—</strong><small>needs a positive pace</small></>
                   )}
@@ -487,115 +590,151 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
 
     {hasEquityPlan ? (
       <section className="ruled-panel plan-equity-section" aria-labelledby="equity-outlook-heading">
-        <div className="section-heading">
+        <div className="section-heading plan-equity-heading">
           <div>
-            <h2 id="equity-outlook-heading">
-              Career &amp; equity{currentCompany?.name ? ` · ${currentCompany.name}` : dataset.equityProfile?.employmentType === "self" ? " · Self-employed" : ""}
-            </h2>
-            <p>Past vs. future from your Profile companies, ESPP plans, and RSU grants. Unvested equity is never added to net worth.</p>
+            <h2 id="equity-outlook-heading">Career &amp; equity</h2>
+            <p>Current and past roles, ESPP plans, and RSU schedules. Unvested equity is excluded from net worth.</p>
           </div>
           {onOpenSettings ? (
-            <button type="button" className="goal-notice-link" onClick={onOpenSettings}>
+            <button type="button" className="goal-notice-link plan-equity-edit-link" onClick={onOpenSettings}>
               Edit in Settings →
             </button>
           ) : null}
         </div>
-        <div className="plan-metric-grid plan-equity-grid">
-          {currentCashComp > 0 ? (
-            <article>
-              <span>Annual cash comp</span>
-              <strong><CompactCurrency value={currentCashComp} masked={masked} /></strong>
-              <p>
-                {formatCompactCurrency(currentCompany?.annualBaseSalary ?? 0, masked)} base
-                {(currentCompany?.annualBonus ?? 0) > 0 ? ` + ${formatCompactCurrency(currentCompany?.annualBonus ?? 0, masked)} bonus` : ""}.
-              </p>
-            </article>
-          ) : null}
-          {rsuSummary.events.length > 0 ? (
-            <>
+
+        {(currentCashComp > 0 || rsuSummary.events.length > 0 || esppProjection) ? (
+          <div className="plan-metric-grid plan-equity-grid">
+            {currentCashComp > 0 ? (
               <article>
-                <span>Vested (schedule)</span>
-                <strong><CompactCurrency value={rsuSummary.vestedToDate} masked={masked} /></strong>
-                <p>{rsuSummary.pastEvents.length} vest{rsuSummary.pastEvents.length === 1 ? "" : "s"} through {formatDateLabel(asOfDate)}.</p>
+                <span>Annual cash comp</span>
+                <strong><CompactCurrency value={currentCashComp} masked={masked} /></strong>
+                <p>
+                  {formatCompactCurrency(currentCompany?.annualBaseSalary ?? 0, masked)} base
+                  {(currentCompany?.annualBonus ?? 0) > 0 ? ` + ${formatCompactCurrency(currentCompany?.annualBonus ?? 0, masked)} bonus` : ""}.
+                </p>
               </article>
+            ) : null}
+            {rsuSummary.events.length > 0 ? (
+              <>
+                <article>
+                  <span>Unvested RSU</span>
+                  <strong><CompactCurrency value={rsuSummary.unvestedTotal} masked={masked} /></strong>
+                  <p>
+                    {rsuSummary.nextVest
+                      ? `Next ${formatDateLabel(rsuSummary.nextVest.date)} · ${formatCompactCurrency(rsuSummary.nextVest.amount, masked)}`
+                      : "All scheduled grants vested."}
+                  </p>
+                </article>
+                <article>
+                  <span>Next 12 months</span>
+                  <strong><CompactCurrency value={rsuSummary.next12Months} masked={masked} /></strong>
+                  <p>Scheduled vests ahead.</p>
+                </article>
+              </>
+            ) : null}
+            {esppProjection ? (
               <article>
-                <span>Unvested (excluded)</span>
-                <strong><CompactCurrency value={rsuSummary.unvestedTotal} masked={masked} /></strong>
-                <p>{rsuSummary.nextVest ? `Next vest ${formatDateLabel(rsuSummary.nextVest.date)} (${formatCompactCurrency(rsuSummary.nextVest.amount, masked)}).` : "All scheduled grants have vested."}</p>
+                <span>ESPP / year</span>
+                <strong><CompactCurrency value={esppProjection.annualContribution} masked={masked} /></strong>
+                <p>
+                  {currentCompany?.espp?.percentOfBase ?? 0}% of base
+                  {esppProjection.annualDiscountGain > 0 ? ` · ~${formatCompactCurrency(esppProjection.annualDiscountGain, masked)} est. gain` : ""}.
+                </p>
               </article>
-              <article>
-                <span>Next 12 months</span>
-                <strong><CompactCurrency value={rsuSummary.next12Months} masked={masked} /></strong>
-                <p>Scheduled RSU vests in the next year.</p>
-              </article>
-            </>
-          ) : null}
-          {esppProjection ? (
-            <article>
-              <span>ESPP / year</span>
-              <strong><CompactCurrency value={esppProjection.annualContribution} masked={masked} /></strong>
-              <p>
-                {currentCompany?.espp?.percentOfBase ?? 0}% of base
-                {esppProjection.annualDiscountGain > 0 ? ` · ~${formatCompactCurrency(esppProjection.annualDiscountGain, masked)} est. discount gain` : ""}.
-              </p>
-            </article>
-          ) : null}
-        </div>
-        {(rsuSummary.vestedToDate > 0 || latestRsuHeld > 0) ? (
-          <p className="plan-equity-comparison">
-            Schedule vested: <strong>{formatCompactCurrency(rsuSummary.vestedToDate, masked)}</strong> · RSU held in latest snapshot: <strong>{formatCompactCurrency(latestRsuHeld, masked)}</strong>.
-          </p>
+            ) : null}
+          </div>
         ) : null}
-        {esppProjection && esppProjection.completedPeriods > 0 ? (
-          <p className="plan-equity-comparison">
-            ESPP completed periods: <strong>{esppProjection.completedPeriods}</strong> ({formatCompactCurrency(esppProjection.contributedToDate, masked)} contributed)
-            {esppProjection.nextPurchaseDate ? <> · Next purchase <strong>{formatDateLabel(esppProjection.nextPurchaseDate)}</strong>.</> : "."}
-          </p>
-        ) : null}
+
         {companies.length > 0 ? (
-          <details className="trend-data-details plan-vest-details">
-            <summary><span>Companies ({companies.length})</span><i aria-hidden="true" /></summary>
-            <div className="trend-table-scroll">
-              <table className="trend-table plan-vest-table">
-                <thead><tr><th>Company</th><th>Tenure</th><th>Base</th><th>Bonus</th><th>Equity</th></tr></thead>
-                <tbody>
-                  {companies.map((company) => {
-                    const equityTags = [
-                      company.hasRsu ? "RSU" : null,
-                      company.hasEspp || company.espp?.enabled ? "ESPP" : null
-                    ].filter(Boolean).join(" · ") || "—";
-                    return (
-                      <tr key={company.id} className={company.endDate ? "is-past-vest" : ""}>
-                        <th>{company.name}</th>
-                        <td>{formatDateLabel(company.startDate)} – {company.endDate ? formatDateLabel(company.endDate) : "Present"}</td>
-                        <td>{company.annualBaseSalary ? formatCompactCurrency(company.annualBaseSalary, masked) : "—"}</td>
-                        <td>{company.annualBonus ? formatCompactCurrency(company.annualBonus, masked) : "—"}</td>
-                        <td>{equityTags}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+          <div className="plan-employers-block" aria-label="Employers">
+            <p className="plan-sub-eyebrow">Employers</p>
+            <div className="plan-employers-list">
+              {companies.map((company) => {
+                const cashComp = (company.annualBaseSalary ?? 0) + (company.annualBonus ?? 0);
+                const isCurrent = !company.endDate;
+                const companyGrants = (dataset.equityProfile?.rsuGrants ?? []).filter(
+                  (grant) => (grant.company ?? "").trim().toLowerCase() === company.name.trim().toLowerCase()
+                );
+                const hasRsu = Boolean(company.hasRsu || companyGrants.length > 0);
+                const hasEspp = Boolean(company.hasEspp || company.espp?.enabled);
+                const metaParts: string[] = [];
+                if (hasEspp && company.espp) {
+                  metaParts.push(
+                    `ESPP ${company.espp.percentOfBase}% of base · ${company.espp.discountPercent}% discount · ${company.espp.offeringPeriodMonths}m offering`
+                  );
+                }
+                if (companyGrants.length > 0) {
+                  const totalGranted = companyGrants.reduce((sum, g) => sum + g.totalValue, 0);
+                  metaParts.push(
+                    `${companyGrants.length} RSU grant${companyGrants.length === 1 ? "" : "s"} · ${formatCompactCurrency(totalGranted, masked)}`
+                  );
+                }
+                return (
+                  <article key={company.id} className={`plan-employer-row${isCurrent ? "" : " is-past"}`}>
+                    <div className="plan-employer-main">
+                      <div className="plan-employer-title">
+                        <strong>{company.name}</strong>
+                        <span className="settings-equity-tags plan-employer-tags">
+                          {isCurrent ? <span className="settings-equity-tag is-current">Current</span> : null}
+                          {hasRsu ? <span className="settings-equity-tag">RSU</span> : null}
+                          {hasEspp ? <span className="settings-equity-tag">ESPP</span> : null}
+                        </span>
+                      </div>
+                      <small className="plan-employer-tenure">
+                        {formatDateLabel(company.startDate)} – {company.endDate ? formatDateLabel(company.endDate) : "Present"}
+                      </small>
+                      {metaParts.length > 0 ? (
+                        <small className="plan-employer-details">{metaParts.join(" · ")}</small>
+                      ) : null}
+                    </div>
+                    <div className="plan-employer-comp">
+                      <strong>{cashComp > 0 ? formatCompactCurrency(cashComp, masked) : "—"}</strong>
+                      {cashComp > 0 ? (
+                        <small>
+                          {formatCompactCurrency(company.annualBaseSalary ?? 0, masked)} base
+                          {(company.annualBonus ?? 0) > 0 ? ` + ${formatCompactCurrency(company.annualBonus ?? 0, masked)} bonus` : ""}
+                        </small>
+                      ) : null}
+                    </div>
+                  </article>
+                );
+              })}
             </div>
-          </details>
+          </div>
         ) : null}
+
+        {(rsuSummary.vestedToDate > 0 || latestRsuHeld > 0 || (esppProjection && esppProjection.completedPeriods > 0)) ? (
+          <div className="plan-equity-footnotes">
+            {(rsuSummary.vestedToDate > 0 || latestRsuHeld > 0) ? (
+              <p className="plan-equity-comparison">
+                RSU vested on schedule: <strong>{formatCompactCurrency(rsuSummary.vestedToDate, masked)}</strong> · Held in latest snapshot: <strong>{formatCompactCurrency(latestRsuHeld, masked)}</strong>
+              </p>
+            ) : null}
+            {esppProjection && esppProjection.completedPeriods > 0 ? (
+              <p className="plan-equity-comparison">
+                ESPP completed: <strong>{esppProjection.completedPeriods}</strong> offering{esppProjection.completedPeriods === 1 ? "" : "s"} ({formatCompactCurrency(esppProjection.contributedToDate, masked)})
+                {esppProjection.nextPurchaseDate ? <> · Next purchase <strong>{formatDateLabel(esppProjection.nextPurchaseDate)}</strong></> : null}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
         {rsuSummary.events.length > 0 ? (
           <details className="trend-data-details plan-vest-details">
-            <summary><span>Vest timeline ({rsuSummary.upcomingEvents.length} upcoming · {rsuSummary.pastEvents.length} past)</span><i aria-hidden="true" /></summary>
-            <div className="trend-table-scroll">
-              <table className="trend-table plan-vest-table">
-                <thead><tr><th>Date</th><th>Grant</th><th>Type</th><th>Est. value</th></tr></thead>
-                <tbody>
-                  {[...rsuSummary.upcomingEvents, ...[...rsuSummary.pastEvents].reverse()].map((event) => (
-                    <tr key={`${event.grantId}-${event.date}-${event.isCliff ? "c" : "v"}`} className={event.isPast ? "is-past-vest" : ""}>
-                      <th>{formatDateLabel(event.date)}</th>
-                      <td>{event.grantLabel}{event.company ? ` · ${event.company}` : ""}</td>
-                      <td>{event.isPast ? "Vested" : event.isCliff ? "Cliff" : "Scheduled"}</td>
-                      <td>{formatCompactCurrency(event.amount, masked)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <summary><span>Vest timeline · {rsuSummary.upcomingEvents.length} upcoming · {rsuSummary.pastEvents.length} past</span><i aria-hidden="true" /></summary>
+            <div className="plan-vest-list">
+              {[...rsuSummary.upcomingEvents, ...[...rsuSummary.pastEvents].reverse()].map((event) => (
+                <div key={`${event.grantId}-${event.date}-${event.isCliff ? "c" : "v"}`} className={`plan-vest-row${event.isPast ? " is-past-vest" : ""}`}>
+                  <div className="plan-vest-left">
+                    <strong>{formatDateLabel(event.date)}</strong>
+                    <small>{event.grantLabel}{event.company ? ` · ${event.company}` : ""}</small>
+                  </div>
+                  <span className={`goal-status-chip ${event.isPast ? "is-muted" : event.isCliff ? "is-on-track" : "is-ahead"}`}>
+                    {event.isPast ? "Vested" : event.isCliff ? "Cliff" : "Scheduled"}
+                  </span>
+                  <strong className="plan-vest-amount">{formatCompactCurrency(event.amount, masked)}</strong>
+                </div>
+              ))}
             </div>
           </details>
         ) : null}
@@ -632,6 +771,15 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
           <b>{dataset.settings.emergencyFundTargetMonths} months</b>
         </button>
       </div>
+
+      {hasEquityPlan ? (
+        <div className="assumption-disclosure money-assumption-row">
+          <button className="money-assumption-trigger" type="button" aria-haspopup="dialog" onClick={openEquityProjectionModal}>
+            <span><strong>Upcoming equity projection</strong><small>Post-tax comparison toggle, tax %, and return % for RSU &amp; ESPP.</small></span>
+            <b>{includeUpcomingEquity ? `On · ${rsuAnnualReturn}% / ${esppAnnualReturn}% return` : "Off"}</b>
+          </button>
+        </div>
+      ) : null}
     </section>
 
     {/* Apple-style Goal Sheet (Add & Edit Goal, Page 11) */}
@@ -745,6 +893,15 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
                       <dd>{view?.zero ? view.zero.label : hasPace ? "—" : "needs a positive pace"}</dd>
                     </div>
                   )}
+                  {includeUpcomingEquity && view?.withEquity && (
+                    <div className="goal-projection-row">
+                      <dt>With post-tax equity</dt>
+                      <dd>
+                        {view.withEquity.label}
+                        {view.withEquity.monthsSaved && view.withEquity.monthsSaved > 0 ? ` · ${view.withEquity.monthsSaved}m sooner` : ""}
+                      </dd>
+                    </div>
+                  )}
                   {view?.required !== null && view?.required !== undefined && (
                     <div className="goal-projection-row">
                       <dt>To hit your date</dt>
@@ -846,6 +1003,97 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
             <p className="expected-return-observed">{overallReturnLoading ? "Calculating observed return…" : overallReturn === null ? "Observed return is unavailable." : `Observed return is ${hideSavedAmounts ? "••%" : `${(overallReturn * 100).toFixed(2)}%`} a year.`}</p>
             <SwitchControl className="expected-return-scenario" label="Also show a 0% scenario" description="Compare against no market growth." checked={showZeroReturnScenarioDraft} onChange={setShowZeroReturnScenarioDraft} />
             <button className="apple-modal-footer-save" type="submit" disabled={returnMode === "observed" ? overallReturn === null : marketReturnDraft.trim() !== "" && !Number.isFinite(Number(marketReturnDraft))}>Save</button>
+          </form>
+        </SettingsDialogShell>
+      ) : activeModal === "equityProjection" ? (
+        <SettingsDialogShell dialogRef={dialogRef} closeButtonRef={closeButtonRef} id="equity-projection-dialog" title="Upcoming equity projection" onClose={() => setActiveModal(null)}>
+          <form className="expected-return-form" onSubmit={saveEquityProjection}>
+            <SwitchControl
+              className="expected-return-scenario"
+              label="Compare with post-tax upcoming equity"
+              description="Adds a second projected date alongside your baseline. Never changes net worth."
+              checked={includeEquityDraft}
+              onChange={setIncludeEquityDraft}
+            />
+            <div className="apple-list-group">
+              <label className="apple-list-row">
+                <div>
+                  <span className="apple-list-label">RSU vest tax %</span>
+                  <small className="apple-list-label-sub">Withheld at vest</small>
+                </div>
+                <input
+                  className="apple-list-input"
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.5"
+                  inputMode="decimal"
+                  value={rsuTaxDraft}
+                  onChange={(e) => setRsuTaxDraft(e.target.value)}
+                />
+              </label>
+              <label className="apple-list-row">
+                <div>
+                  <span className="apple-list-label">ESPP discount tax %</span>
+                  <small className="apple-list-label-sub">Tax on discount gain only</small>
+                </div>
+                <input
+                  className="apple-list-input"
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.5"
+                  inputMode="decimal"
+                  value={esppTaxDraft}
+                  onChange={(e) => setEsppTaxDraft(e.target.value)}
+                />
+              </label>
+              <label className="apple-list-row">
+                <div>
+                  <span className="apple-list-label">RSU annual return %</span>
+                  <small className="apple-list-label-sub">Growth before vest (0% = flat)</small>
+                </div>
+                <input
+                  className="apple-list-input"
+                  type="number"
+                  min="-99"
+                  step="0.5"
+                  inputMode="decimal"
+                  value={rsuReturnDraft}
+                  onChange={(e) => setRsuReturnDraft(e.target.value)}
+                />
+              </label>
+              <label className="apple-list-row">
+                <div>
+                  <span className="apple-list-label">ESPP annual return %</span>
+                  <small className="apple-list-label-sub">Growth on discount gain (0% = flat)</small>
+                </div>
+                <input
+                  className="apple-list-input"
+                  type="number"
+                  min="-99"
+                  step="0.5"
+                  inputMode="decimal"
+                  value={esppReturnDraft}
+                  onChange={(e) => setEsppReturnDraft(e.target.value)}
+                />
+              </label>
+            </div>
+            <p className="money-modal-hint">
+              Applies annual return from your latest snapshot to each vest/purchase date before tax. For ESPP, only the post-tax discount gain is added (payroll deductions are already in your capital pace).
+            </p>
+            <button
+              className="apple-modal-footer-save"
+              type="submit"
+              disabled={
+                !Number.isFinite(Number(rsuTaxDraft)) || Number(rsuTaxDraft) < 0 || Number(rsuTaxDraft) > 100 ||
+                !Number.isFinite(Number(esppTaxDraft)) || Number(esppTaxDraft) < 0 || Number(esppTaxDraft) > 100 ||
+                !Number.isFinite(Number(rsuReturnDraft || "0")) || Number(rsuReturnDraft || "0") <= -100 ||
+                !Number.isFinite(Number(esppReturnDraft || "0")) || Number(esppReturnDraft || "0") <= -100
+              }
+            >
+              Save
+            </button>
           </form>
         </SettingsDialogShell>
       ) : (

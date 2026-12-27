@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { goalStatus, pickNextGoal, reachedGoalStatus, requiredMonthlyAmount } from "./goalProjection.ts";
+import { buildPostTaxEquityInflows, goalStatus, pickNextGoal, projectedMonths, projectedMonthsWithEquity, reachedGoalStatus, requiredMonthlyAmount } from "./goalProjection.ts";
 
 const goal = (id, { amount, date, type = "milestone" }) => ({
   id,
@@ -144,5 +144,57 @@ test("reached goal status calculates early, late, on time and undated difference
   const undated = reachedGoalStatus("2026-03-31");
   assert.equal(undated.kind, "ahead");
   assert.equal(undated.label, "Reached");
+});
+
+test("buildPostTaxEquityInflows applies tax rates and excludes ESPP payroll principal", () => {
+  const inflows = buildPostTaxEquityInflows(
+    [{ date: "2027-04-01", amount: 1_000_000 }],
+    "2027-01-01",
+    30_000, // discount gain only, NOT payroll contribution
+    6,
+    30, // RSU tax 30% -> 700,000 net
+    30, // ESPP discount tax 30% -> 21,000 net per 6m offering
+    12
+  );
+  // 1 RSU event (2027-04-01) + 3 ESPP offerings (2027-01-01, 2027-07-01, 2028-01-01)
+  assert.equal(inflows.length, 4);
+  const rsu = inflows.find((i) => i.date === "2027-04-01");
+  const espp = inflows.find((i) => i.date === "2027-01-01");
+  assert.equal(rsu?.amount, 700_000);
+  assert.equal(espp?.amount, 21_000);
+});
+
+test("projectedMonthsWithEquity matches baseline with no inflows and accelerates with post-tax vest", () => {
+  const base = projectedMonths(1_000_000, 2_000_000, 100_000, 0);
+  assert.equal(base, 10);
+  assert.equal(projectedMonthsWithEquity(1_000_000, 2_000_000, 100_000, 0, "2026-12-01", []), base);
+
+  // 100% tax yields same crossing as baseline
+  const allTaxed = buildPostTaxEquityInflows([{ date: "2027-03-01", amount: 500_000 }], null, 0, 6, 100, 100);
+  assert.equal(projectedMonthsWithEquity(1_000_000, 2_000_000, 100_000, 0, "2026-12-01", allTaxed), base);
+
+  // ₹5L gross vest in month 3 at 30% tax = ₹3.5L net -> reaches ₹20L at month 7 instead of month 10
+  const netVest = buildPostTaxEquityInflows([{ date: "2027-03-01", amount: 500_000 }], null, 0, 6, 30, 30);
+  assert.equal(projectedMonthsWithEquity(1_000_000, 2_000_000, 100_000, 0, "2026-12-01", netVest), 7);
+});
+
+test("buildPostTaxEquityInflows applies RSU and ESPP annual return % before tax", () => {
+  const grown = buildPostTaxEquityInflows(
+    [{ date: "2027-12-01", amount: 1_000_000 }],
+    "2027-12-01",
+    100_000,
+    12,
+    30, // RSU tax 30%
+    20, // ESPP tax 20%
+    0,
+    10, // +10% RSU annual return
+    15, // +15% ESPP annual return
+    "2026-12-01"
+  );
+  // 1 year: RSU = 1M * 1.10 * 0.70 = 770,000; ESPP = 100k * 1.15 * 0.80 = 92,000
+  const amounts = grown.map((item) => Math.round(item.amount)).sort((a, b) => a - b);
+  assert.equal(amounts.length, 2);
+  assert.ok(Math.abs(amounts[0] - 92_000) <= 10);
+  assert.ok(Math.abs(amounts[1] - 770_000) <= 100);
 });
 

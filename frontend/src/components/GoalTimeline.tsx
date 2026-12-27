@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Goal } from "../lib/types";
-import type { GoalStatus } from "../utils/goalProjection";
+import type { EquityInflow, GoalStatus } from "../utils/goalProjection";
 import { formatCompactCurrency, getNiceAxisBounds } from "../utils/format";
 
 export interface GoalCrossing { months: number; label: string }
-export interface GoalProjectionView { goal: Goal; expected: GoalCrossing | null; zero: GoalCrossing | null }
+export interface GoalProjectionView { goal: Goal; expected: GoalCrossing | null; zero: GoalCrossing | null; withEquity?: GoalCrossing | null }
 
 interface Props {
   projections: Array<GoalProjectionView & { status: GoalStatus | null; required: number | null }>;
@@ -15,6 +15,8 @@ interface Props {
   pace: number | null;
   expectedReturn: number | null;
   showZeroScenario: boolean;
+  includeUpcomingEquity?: boolean;
+  equityInflows?: EquityInflow[];
   masked: boolean;
   canProject: boolean;
   hoveredId: string | null;
@@ -38,7 +40,21 @@ function scenarioValue(current: number, pace: number, annualRate: number, months
   return current * growth + (rate === 0 ? pace * months : pace * (growth - 1) / rate);
 }
 
-export function GoalTimeline({ projections, drawnIds, current, latestDate, pace, expectedReturn, showZeroScenario, masked, canProject, hoveredId, onHoverGoal }: Props) {
+export function GoalTimeline({
+  projections,
+  drawnIds,
+  current,
+  latestDate,
+  pace,
+  expectedReturn,
+  showZeroScenario,
+  includeUpcomingEquity = false,
+  equityInflows = [],
+  masked,
+  canProject,
+  hoveredId,
+  onHoverGoal
+}: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [renderedWidth, setRenderedWidth] = useState(1000);
   useEffect(() => {
@@ -66,8 +82,8 @@ export function GoalTimeline({ projections, drawnIds, current, latestDate, pace,
     const cap = t0 + 30 * YEAR_MS;
     const targetDates = drawn.map(({ goal }) => goal.targetDate ? Date.parse(`${goal.targetDate}T00:00:00Z`) : null).filter((ms): ms is number => ms !== null);
     const crossingDates: number[] = [];
-    for (const { expected, zero } of drawn) {
-      for (const crossing of [expected, zero]) {
+    for (const { expected, zero, withEquity } of drawn) {
+      for (const crossing of [expected, zero, includeUpcomingEquity ? withEquity : null]) {
         if (!crossing) continue;
         const ms = monthsToMs(latestDate, crossing.months);
         if (ms <= cap) crossingDates.push(ms);
@@ -77,7 +93,7 @@ export function GoalTimeline({ projections, drawnIds, current, latestDate, pace,
     const xEnd = Math.max(horizon, t0 + YEAR_MS, ...targetDates);
     const nice = getNiceAxisBounds([0, current, ...drawn.map(({ goal }) => goal.targetAmount)], 2);
     return { t0, xEnd, yMax: nice.max, yStep: nice.step };
-  }, [drawn, latestDate, current, canProject]);
+  }, [drawn, latestDate, current, canProject, includeUpcomingEquity]);
 
   const { t0, xEnd, yMax, yStep } = geometry;
   const PLOT = {
@@ -91,12 +107,31 @@ export function GoalTimeline({ projections, drawnIds, current, latestDate, pace,
   const money = (value: number) => formatCompactCurrency(value, masked);
   const textStyle = (weight = 400, fill?: string) => ({ fontSize: `${11.5 * k}px`, fontWeight: weight, ...(fill ? { fill } : {}) });
 
-  function curvePath(annualRate: number) {
+  const equityByMonth = useMemo(() => {
+    const map = new Map<number, number>();
+    if (!includeUpcomingEquity || equityInflows.length === 0) return map;
+    const { y: ly, m: lm } = parseDate(latestDate);
+    for (const inflow of equityInflows) {
+      if (inflow.amount <= 0) continue;
+      const { y: iy, m: im } = parseDate(inflow.date);
+      const offset = Math.max(1, (iy - ly) * 12 + (im - lm));
+      map.set(offset, (map.get(offset) ?? 0) + inflow.amount);
+    }
+    return map;
+  }, [includeUpcomingEquity, equityInflows, latestDate]);
+
+  function curvePath(annualRate: number, withEquity = false) {
     if (pace === null) return "";
     const maxMonths = Math.ceil((xEnd - t0) / DAY_MS / 30.4375);
     let path = `M ${xScale(t0).toFixed(2)} ${yScale(current).toFixed(2)}`;
+    const monthlyRate = annualRate === 0 ? 0 : Math.pow(1 + annualRate, 1 / 12) - 1;
+    let value = current;
     for (let month = 1; month <= maxMonths; month += 1) {
-      const value = scenarioValue(current, pace, annualRate, month);
+      if (withEquity) {
+        value = value * (1 + monthlyRate) + pace + (equityByMonth.get(month) ?? 0);
+      } else {
+        value = scenarioValue(current, pace, annualRate, month);
+      }
       const x = xScale(monthsToMs(latestDate, month));
       if (x > PLOT.right) break;
       path += ` L ${x.toFixed(2)} ${yScale(Math.min(value, yMax)).toFixed(2)}`;
@@ -165,11 +200,12 @@ export function GoalTimeline({ projections, drawnIds, current, latestDate, pace,
       ) : null)}
 
       {/* Vertical drop lines from projected crossings (future only) */}
-      {drawn.map(({ goal, expected, zero }) => {
+      {drawn.map(({ goal, expected, zero, withEquity }) => {
         const y = yScale(goal.targetAmount);
         const crossings = [
           expected && expected.months > 0 ? { key: "expected", ms: monthsToMs(latestDate, expected.months) } : null,
-          zero && zero.months > 0 ? { key: "zero", ms: monthsToMs(latestDate, zero.months) } : null
+          zero && zero.months > 0 ? { key: "zero", ms: monthsToMs(latestDate, zero.months) } : null,
+          includeUpcomingEquity && withEquity && withEquity.months > 0 ? { key: "equity", ms: monthsToMs(latestDate, withEquity.months) } : null
         ].filter(Boolean);
 
         return crossings.map((item) => (
@@ -203,6 +239,13 @@ export function GoalTimeline({ projections, drawnIds, current, latestDate, pace,
         {pace !== null && showZeroScenario && expectedReturn !== null && expectedReturn !== 0 ? (
           <path className="goal-timeline-scenario is-zero" style={{ strokeWidth: 2 * k, strokeDasharray: `${6 * k} ${6 * k}` }} d={curvePath(0)} />
         ) : null}
+        {pace !== null && includeUpcomingEquity && equityByMonth.size > 0 ? (
+          <path
+            className="goal-timeline-scenario is-equity"
+            style={{ strokeWidth: 2.2 * k, strokeDasharray: `${5 * k} ${4 * k}` }}
+            d={curvePath(expectedReturn ?? 0, true)}
+          />
+        ) : null}
       </g>
 
       {drawn.map(({ goal }) => {
@@ -223,17 +266,21 @@ export function GoalTimeline({ projections, drawnIds, current, latestDate, pace,
         </g>;
       })}
 
-      {drawn.map(({ goal, expected, zero }) => {
+      {drawn.map(({ goal, expected, zero, withEquity }) => {
         const y = yScale(goal.targetAmount);
-        const dots: Array<{ key: string; ms: number; kind: "expected" | "zero"; label: string }> = [];
+        const dots: Array<{ key: string; ms: number; kind: "expected" | "zero" | "equity"; label: string }> = [];
         if (expected && expected.months > 0) dots.push({ key: "expected", ms: monthsToMs(latestDate, expected.months), kind: "expected", label: expected.label });
         if (zero && zero.months > 0) dots.push({ key: "zero", ms: monthsToMs(latestDate, zero.months), kind: "zero", label: zero.label });
+        if (includeUpcomingEquity && withEquity && withEquity.months > 0 && (!expected || withEquity.months !== expected.months)) {
+          dots.push({ key: "equity", ms: monthsToMs(latestDate, withEquity.months), kind: "equity", label: withEquity.label });
+        }
         return dots.map(({ key, ms, kind, label }) => {
           const x = xScale(ms);
           const anchor = x > PLOT.right - 60 * k ? "end" : x < PLOT.left + 60 * k ? "start" : "middle";
+          const labelY = kind === "equity" ? y - 12 * k : y + 17 * k;
           return <g key={`${goal.id}-${key}`}>
             <circle className={`goal-timeline-crossing is-${kind}`} style={{ strokeWidth: 1.5 * k }} cx={x} cy={y} r={4.5 * k} />
-            <text className="goal-timeline-crossing-label" style={textStyle(550)} x={x} y={y + 17 * k} textAnchor={anchor}>{label}</text>
+            <text className={`goal-timeline-crossing-label${kind === "equity" ? " is-equity" : ""}`} style={textStyle(550)} x={x} y={labelY} textAnchor={anchor}>{label}</text>
           </g>;
         });
       })}

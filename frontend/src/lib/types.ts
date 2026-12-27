@@ -79,6 +79,11 @@ export interface UserSettings {
   expectedMarketReturn: number | null;
   showZeroReturnScenario: boolean;
   emergencyFundTargetMonths: number;
+  includeUpcomingEquity?: boolean;
+  rsuTaxPercent?: number;
+  esppTaxPercent?: number;
+  rsuAnnualReturn?: number;
+  esppAnnualReturn?: number;
 }
 
 export interface EffectiveDatedAmount {

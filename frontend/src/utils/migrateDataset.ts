@@ -1,4 +1,5 @@
 import type { Dataset, Entry, Goal, UserSettings } from "../lib/types";
+import { V3_SCHEMA_VERSION, fromV3, isV3Dataset } from "./v3Codec";
 
 export const CURRENT_SCHEMA_VERSION = 2;
 
@@ -18,8 +19,14 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
 export function migrateDataset(input: unknown): Dataset {
   if (!input || typeof input !== "object") throw new Error("Invalid dataset format.");
   const raw = input as Record<string, unknown>;
+  if (typeof raw.schemaVersion === "number" && raw.schemaVersion > V3_SCHEMA_VERSION) {
+    throw new Error(`This JSON uses schema version ${raw.schemaVersion}, newer than this app supports.`);
+  }
+  if (isV3Dataset(input)) {
+    if (!input.meta || typeof input.meta !== "object") throw new Error("Invalid dataset format.");
+    return fromV3(input, DEFAULT_USER_SETTINGS);
+  }
   if (!Array.isArray(raw.entries) || !raw.meta || typeof raw.meta !== "object") throw new Error("Invalid dataset format.");
-  if (typeof raw.schemaVersion === "number" && raw.schemaVersion > CURRENT_SCHEMA_VERSION) throw new Error(`This JSON uses schema version ${raw.schemaVersion}, newer than this app supports.`);
 
   const oldPreferences = raw.preferences && typeof raw.preferences === "object"
     ? raw.preferences as Record<string, unknown>

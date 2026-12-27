@@ -12,6 +12,96 @@ export function projectedMonths(current: number, target: number, monthly: number
   return null;
 }
 
+export interface EquityInflow {
+  date: string;
+  amount: number;
+}
+
+/**
+ * Builds post-tax future equity inflows, applying optional annual return %
+ * from latestDate to each vest/purchase date before tax.
+ * For ESPP, only the post-tax discount gain is included (payroll deductions are
+ * already reflected in regular capital pace).
+ */
+export function buildPostTaxEquityInflows(
+  upcomingRsuEvents: EquityInflow[],
+  esppNextPurchaseDate: string | null,
+  esppDiscountGainPerOffering: number,
+  esppOfferingMonths: number,
+  rsuTaxPercent: number,
+  esppTaxPercent: number,
+  horizonMonths = 300,
+  rsuAnnualReturnPercent = 0,
+  esppAnnualReturnPercent = 0,
+  asOfDate?: string
+): EquityInflow[] {
+  const inflows: EquityInflow[] = [];
+  const rsuNetFactor = 1 - Math.min(100, Math.max(0, rsuTaxPercent)) / 100;
+  const esppNetFactor = 1 - Math.min(100, Math.max(0, esppTaxPercent)) / 100;
+  const rsuRate = rsuAnnualReturnPercent > -100 ? rsuAnnualReturnPercent / 100 : 0;
+  const esppRate = esppAnnualReturnPercent > -100 ? esppAnnualReturnPercent / 100 : 0;
+  const asOfMs = asOfDate ? Date.parse(`${asOfDate}T00:00:00Z`) : null;
+
+  const yearsUntil = (date: string) => {
+    if (asOfMs === null) return 0;
+    const days = (Date.parse(`${date}T00:00:00Z`) - asOfMs) / 86_400_000;
+    return days > 0 ? days / 365.25 : 0;
+  };
+
+  if (rsuNetFactor > 0) {
+    for (const event of upcomingRsuEvents) {
+      if (event.amount > 0) {
+        const growth = rsuRate === 0 ? 1 : Math.pow(1 + rsuRate, yearsUntil(event.date));
+        inflows.push({ date: event.date, amount: event.amount * growth * rsuNetFactor });
+      }
+    }
+  }
+
+  const netEsppGain = esppDiscountGainPerOffering * esppNetFactor;
+  if (esppNextPurchaseDate && netEsppGain > 0 && esppOfferingMonths > 0) {
+    const [sy, sm, sd] = esppNextPurchaseDate.split("-").map(Number);
+    for (let offset = 0; offset <= horizonMonths; offset += esppOfferingMonths) {
+      const total = sy * 12 + (sm - 1) + offset;
+      const year = Math.floor(total / 12);
+      const month = (total % 12) + 1;
+      const maxDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      const day = Math.min(sd, maxDay);
+      const date = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+      const growth = esppRate === 0 ? 1 : Math.pow(1 + esppRate, yearsUntil(date));
+      inflows.push({ date, amount: netEsppGain * growth });
+    }
+  }
+
+  return inflows.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+export function projectedMonthsWithEquity(
+  current: number,
+  target: number,
+  monthly: number,
+  annualRate: number,
+  latestDate: string,
+  equityInflows: EquityInflow[]
+) {
+  if (target <= current) return 0;
+  if ((monthly <= 0 && equityInflows.length === 0) || annualRate <= -1) return null;
+  const [ly, lm] = latestDate.split("-").map(Number);
+  const byMonth = new Map<number, number>();
+  for (const inflow of equityInflows) {
+    if (inflow.amount <= 0) continue;
+    const [iy, im] = inflow.date.split("-").map(Number);
+    const offset = Math.max(1, (iy - ly) * 12 + (im - lm));
+    byMonth.set(offset, (byMonth.get(offset) ?? 0) + inflow.amount);
+  }
+  const rate = Math.pow(1 + annualRate, 1 / 12) - 1;
+  let value = current;
+  for (let month = 1; month <= 1200; month += 1) {
+    value = value * (1 + rate) + monthly + (byMonth.get(month) ?? 0);
+    if (value >= target) return month;
+  }
+  return null;
+}
+
 export function estimateDate(latestDate: string, months: number | null) {
   if (months === null) return null;
   const [year, month, day] = latestDate.split("-").map(Number);

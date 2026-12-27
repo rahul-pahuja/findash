@@ -95,6 +95,11 @@ type UserSettings struct {
 	ExpectedMarketReturn      *float64 `json:"expectedMarketReturn"`
 	ShowZeroReturnScenario    bool     `json:"showZeroReturnScenario"`
 	EmergencyFundTargetMonths int      `json:"emergencyFundTargetMonths"`
+	IncludeUpcomingEquity     bool     `json:"includeUpcomingEquity,omitempty"`
+	RsuTaxPercent             *float64 `json:"rsuTaxPercent,omitempty"`
+	EsppTaxPercent            *float64 `json:"esppTaxPercent,omitempty"`
+	RsuAnnualReturn           *float64 `json:"rsuAnnualReturn,omitempty"`
+	EsppAnnualReturn          *float64 `json:"esppAnnualReturn,omitempty"`
 }
 
 type EquityProfile struct {
@@ -177,19 +182,7 @@ func LoadDataset(path string) (Dataset, error) {
 	if err != nil {
 		return Dataset{}, err
 	}
-
-	var data Dataset
-	if err := json.Unmarshal(raw, &data); err != nil {
-		return Dataset{}, err
-	}
-	if err := MigrateDataset(&data); err != nil {
-		return Dataset{}, err
-	}
-	if err := ValidateDataset(&data); err != nil {
-		return Dataset{}, err
-	}
-	sortEntries(data.Entries)
-	return data, nil
+	return DecodeDatasetJSON(raw)
 }
 
 func SaveDataset(path string, data Dataset) error {
@@ -207,7 +200,7 @@ func SaveDataset(path string, data Dataset) error {
 	data.Meta.LastUpdated = now
 	sortEntries(data.Entries)
 
-	out, err := json.MarshalIndent(data, "", "  ")
+	out, err := json.MarshalIndent(ToV3(data), "", "  ")
 	if err != nil {
 		return err
 	}
@@ -265,6 +258,18 @@ func ValidateDataset(data *Dataset) error {
 	}
 	if data.Settings.ExpectedMarketReturn != nil && *data.Settings.ExpectedMarketReturn <= -1 {
 		return fmt.Errorf("%w: expected market return must be greater than -100%%", ErrInvalidDataset)
+	}
+	if data.Settings.RsuTaxPercent != nil && (*data.Settings.RsuTaxPercent < 0 || *data.Settings.RsuTaxPercent > 100) {
+		return fmt.Errorf("%w: RSU tax percent must be between 0 and 100", ErrInvalidDataset)
+	}
+	if data.Settings.EsppTaxPercent != nil && (*data.Settings.EsppTaxPercent < 0 || *data.Settings.EsppTaxPercent > 100) {
+		return fmt.Errorf("%w: ESPP tax percent must be between 0 and 100", ErrInvalidDataset)
+	}
+	if data.Settings.RsuAnnualReturn != nil && *data.Settings.RsuAnnualReturn <= -100 {
+		return fmt.Errorf("%w: RSU annual return must be greater than -100%%", ErrInvalidDataset)
+	}
+	if data.Settings.EsppAnnualReturn != nil && *data.Settings.EsppAnnualReturn <= -100 {
+		return fmt.Errorf("%w: ESPP annual return must be greater than -100%%", ErrInvalidDataset)
 	}
 	if data.Meta.Currency == "" {
 		data.Meta.Currency = "INR"

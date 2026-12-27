@@ -21,20 +21,22 @@ type options struct {
 }
 
 type report struct {
-	entriesUpdated      int
+	fromVersion         int
+	toVersion           int
+	snapshots           int
+	zeroInvestmentsDrop int
 	equityProfileSeeded bool
-	employmentTypeSet   bool
 	changed             bool
 	backupPath          string
 }
 
 func main() {
 	opts := options{}
-	flag.StringVar(&opts.file, "file", "", "Path to the FinDash data JSON file to upgrade")
+	flag.StringVar(&opts.file, "file", "", "Path to the FinDash data JSON file to migrate to Schema v3")
 	flag.BoolVar(&opts.dryRun, "dry-run", false, "Validate and report changes without modifying the file")
 	flag.BoolVar(&opts.backup, "backup", true, "Write a <file>.bak copy before replacing the file")
-	flag.StringVar(&opts.employmentType, "employment-type", "salaried", "Default employment type when initializing equityProfile (salaried or self)")
-	flag.BoolVar(&opts.seedEquityProfile, "seed-equity-profile", false, "Seed example company, ESPP plan, and RSU grant when equityProfile is missing (for demo files like data.example.json)")
+	flag.StringVar(&opts.employmentType, "employment-type", "salaried", "Default career status when missing (salaried or self)")
+	flag.BoolVar(&opts.seedEquityProfile, "seed-equity-profile", false, "Seed example company, ESPP plan, and RSU grant when career roles are empty (for demo files like data.example.json)")
 	flag.Parse()
 
 	if opts.file == "" {
@@ -49,16 +51,16 @@ func main() {
 		os.Exit(1)
 	}
 
-	mode := "Updated"
+	mode := "Migrated"
 	if opts.dryRun {
 		mode = "Dry run"
 	} else if !res.changed {
 		mode = "No changes needed"
 	}
-	fmt.Printf("%s: %s\n", mode, opts.file)
-	fmt.Printf("  snapshots with missing market asset keys added: %d\n", res.entriesUpdated)
-	fmt.Printf("  employmentType initialized: %t\n", res.employmentTypeSet)
-	fmt.Printf("  sample equityProfile seeded: %t\n", res.equityProfileSeeded)
+	fmt.Printf("%s: %s (v%d -> v%d)\n", mode, opts.file, res.fromVersion, res.toVersion)
+	fmt.Printf("  snapshots: %d\n", res.snapshots)
+	fmt.Printf("  zero investment rows omitted: %d\n", res.zeroInvestmentsDrop)
+	fmt.Printf("  sample career profile seeded: %t\n", res.equityProfileSeeded)
 	if res.backupPath != "" {
 		fmt.Printf("  backup written: %s\n", res.backupPath)
 	}
@@ -74,30 +76,34 @@ func runMigration(opts options) (report, error) {
 		return report{}, fmt.Errorf("read %s: %w", opts.file, err)
 	}
 
-	var data store.Dataset
-	if err := json.Unmarshal(raw, &data); err != nil {
-		return report{}, fmt.Errorf("parse %s: %w", opts.file, err)
+	var versionProbe struct {
+		SchemaVersion int `json:"schemaVersion"`
+	}
+	_ = json.Unmarshal(raw, &versionProbe)
+	fromVersion := versionProbe.SchemaVersion
+	if fromVersion == 0 {
+		fromVersion = 1
 	}
 
-	// Preserve existing metadata timestamps — this is a structural upgrade, not a user edit.
+	data, err := store.DecodeDatasetJSON(raw)
+	if err != nil {
+		return report{}, fmt.Errorf("decode %s: %w", opts.file, err)
+	}
+
+	// Preserve existing metadata timestamps — this is a structural migration, not a user edit.
 	origCreated := data.Meta.Created
 	origLastUpdated := data.Meta.LastUpdated
 
 	var res report
-	requiredAssets := store.CanonicalAssetOrder()
-	for i := range data.Entries {
-		if data.Entries[i].MarketAssets == nil {
-			data.Entries[i].MarketAssets = map[string]store.MarketAsset{}
-		}
-		added := false
-		for _, asset := range requiredAssets {
-			if _, ok := data.Entries[i].MarketAssets[asset]; !ok {
-				data.Entries[i].MarketAssets[asset] = store.MarketAsset{}
-				added = true
+	res.fromVersion = fromVersion
+	res.toVersion = store.V3SchemaVersion
+	res.snapshots = len(data.Entries)
+
+	for _, entry := range data.Entries {
+		for _, value := range entry.MarketAssets {
+			if value.Invested == 0 && value.Current == 0 {
+				res.zeroInvestmentsDrop++
 			}
-		}
-		if added {
-			res.entriesUpdated++
 		}
 	}
 
@@ -105,26 +111,23 @@ func runMigration(opts options) (report, error) {
 		if opts.seedEquityProfile {
 			data.EquityProfile = sampleEquityProfile(opts.employmentType)
 			res.equityProfileSeeded = true
-			res.employmentTypeSet = true
 		} else {
 			data.EquityProfile = &store.EquityProfile{EmploymentType: opts.employmentType}
-			res.employmentTypeSet = true
 		}
 	} else if data.EquityProfile.EmploymentType == "" {
 		data.EquityProfile.EmploymentType = opts.employmentType
-		res.employmentTypeSet = true
 	}
 
 	if err := store.ValidateDataset(&data); err != nil {
 		return report{}, fmt.Errorf("validate migrated dataset: %w", err)
 	}
-
 	data.Meta.Created = origCreated
 	data.Meta.LastUpdated = origLastUpdated
 
-	out, err := json.MarshalIndent(data, "", "  ")
+	v3 := store.ToV3(data)
+	out, err := json.MarshalIndent(v3, "", "  ")
 	if err != nil {
-		return report{}, fmt.Errorf("marshal dataset: %w", err)
+		return report{}, fmt.Errorf("marshal v3 dataset: %w", err)
 	}
 	out = append(out, '\n')
 

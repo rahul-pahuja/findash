@@ -1,6 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { migrateDataset } from "./migrateDataset.ts";
+import { registerHooks } from "node:module";
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier.startsWith("./") && !/\.[a-z]+$/i.test(specifier)) {
+      return nextResolve(`${specifier}.ts`, context);
+    }
+    return nextResolve(specifier, context);
+  }
+});
+
+const { migrateDataset } = await import("./migrateDataset.ts");
 
 test("migrates legacy snapshot fields and the optional target into schema v2", () => {
   const migrated = migrateDataset({

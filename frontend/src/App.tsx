@@ -11,6 +11,7 @@ import type { ApiError, DataResponse, Dataset, Entry, RangeKey, XirrResponse } f
 import { buildLocalDataResponse } from "./utils/derive";
 import { formatDateLabel, formatDateRangeLabel, formatNextDueLabel, setNumberFormatPreference } from "./utils/format";
 import { migrateDataset } from "./utils/migrateDataset";
+import { canonicalDatasetKey, toV3 } from "./utils/v3Codec";
 import { getBigMoves, getMostRecentMissingMonth, selectPeriod } from "./utils/insights";
 import { analyticsPeriodLabel, parseAnalyticsPeriod, resolveRoute, serializeAnalyticsPeriod, type AnalyticsPeriod, type AppPage } from "./utils/router";
 
@@ -61,6 +62,7 @@ export default function App() {
   const route = resolveRoute(routePath);
   const [response, setResponse] = useState<DataResponse | null>(null);
   const [statusText, setStatusText] = useState("Ready");
+  const [savedKey, setSavedKey] = useState<string | null>(null);
   const [isDirty, setIsDirty] = useState(false);
   const [reloadConfirmOpen, setReloadConfirmOpen] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -143,8 +145,16 @@ export default function App() {
   useEffect(() => { setNumberFormatPreference(dataset.settings.numberFormat); }, [dataset.settings.numberFormat]);
   useEffect(() => { document.title = isPrivateMode ? "FinDash · Values hidden" : "FinDash"; }, [isPrivateMode]);
   useEffect(() => { if (!banner) return; const timer = setTimeout(() => setBanner(null), 2800); return () => clearTimeout(timer); }, [banner]);
+  useEffect(() => { if (!mismatch) return; const timer = setTimeout(() => setMismatch(false), 4000); return () => clearTimeout(timer); }, [mismatch]);
   useEffect(() => { if (JSON.stringify(datasetState) !== JSON.stringify(dataset)) setDatasetState(dataset); }, [dataset, datasetState, setDatasetState]);
   useEffect(() => { if (dataset.entries.length) setResponse(buildLocalDataResponse(dataset, "ALL", response?.sync ?? null)); }, [dataset]);
+  useEffect(() => {
+    if (savedKey === null) return;
+    const dirty = canonicalDatasetKey(dataset) !== savedKey;
+    setIsDirty(dirty);
+    if (!dirty) setMismatch(false);
+    setStatusText((prev) => (prev === "Offline" || prev === "Loading…" || prev === "Load failed" ? prev : dirty ? "Unsaved changes" : "Saved"));
+  }, [dataset, savedKey]);
 
   useEffect(() => {
     if (routePath !== "/" || !dataset.entries.length) return;
@@ -157,14 +167,16 @@ export default function App() {
     try {
       const backend = await fetch("/api/data?range=ALL").then((res) => res.json() as Promise<DataResponse>);
       const remoteDataset = normalizeDataset(backend.dataset);
+      const remoteKey = canonicalDatasetKey(remoteDataset);
+      setSavedKey(remoteKey);
       const localDataset = datasetRef.current;
       if (localDataset.entries.length > 0) {
-        const isDifferent = JSON.stringify(localDataset) !== JSON.stringify(remoteDataset);
-        setDatasetState(localDataset);
+        const isDifferent = canonicalDatasetKey(localDataset) !== remoteKey;
+        setDatasetState(isDifferent ? localDataset : remoteDataset);
         setMismatch(isDifferent);
         setIsDirty(isDifferent);
         setStatusText(isDifferent ? "Unsaved changes" : "Saved");
-        setResponse(buildLocalDataResponse(localDataset, "ALL", backend.sync));
+        setResponse(buildLocalDataResponse(isDifferent ? localDataset : remoteDataset, "ALL", backend.sync));
       } else {
         setDatasetState(remoteDataset);
         setMismatch(false);
@@ -181,12 +193,13 @@ export default function App() {
 
   async function handleSave() {
     try {
-      const payload = normalizeDataset(datasetRef.current);
+      const payload = toV3(normalizeDataset(datasetRef.current));
       const res = await fetch("/api/save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       if (!res.ok) { const error = await res.json() as ApiError; throw new Error(error.error || "Failed to save dataset."); }
       const result = await res.json() as DataResponse;
       const savedDataset = normalizeDataset(result.dataset);
       setDatasetState(savedDataset);
+      setSavedKey(canonicalDatasetKey(savedDataset));
       setResponse(buildLocalDataResponse(savedDataset, "ALL", result.sync));
       setMismatch(false); setIsDirty(false); setStatusText("Saved");
       setBanner({ kind: "success", message: "All changes saved to your device." });
@@ -203,7 +216,7 @@ export default function App() {
       if (!res.ok) { const error = await res.json() as ApiError; throw new Error(error.error || "Failed to load dataset."); }
       const result = await res.json() as DataResponse;
       const loadedDataset = normalizeDataset(result.dataset);
-      setDatasetState(loadedDataset); setResponse(buildLocalDataResponse(loadedDataset, "ALL", result.sync)); setMismatch(false); setIsDirty(false); setStatusText("Saved");
+      setDatasetState(loadedDataset); setSavedKey(canonicalDatasetKey(loadedDataset)); setResponse(buildLocalDataResponse(loadedDataset, "ALL", result.sync)); setMismatch(false); setIsDirty(false); setStatusText("Saved");
       setBanner({ kind: "info", message: "Reloaded saved data." });
     } catch (error) { setBanner({ kind: "error", message: error instanceof Error ? error.message : "Failed to load dataset." }); setStatusText("Load failed"); }
   }
@@ -229,7 +242,8 @@ export default function App() {
     setImportPreview(null);
   }
   function exportDataset() {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(datasetRef.current, null, 2)], { type: "application/json" }));
+    const payload = toV3(normalizeDataset(datasetRef.current));
+    const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
     const anchor = document.createElement("a"); anchor.href = url; anchor.download = "findash-data.json"; anchor.click(); URL.revokeObjectURL(url);
   }
   async function handleAnalyze() {

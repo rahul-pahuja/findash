@@ -71,7 +71,7 @@ export function Sidebar({ page, navigate, onAdd, privateMode, onTogglePrivate, t
         {pages.map((item) => <RailAction key={item.path} label={item.label} icon={item.icon} onClick={() => navigate(item.path)} current={active(item.pages)} className="rail-page-action" />)}
       </nav>
       <nav className="rail-capsule rail-data-actions" aria-label="JSON file controls">
-        <RailAction label={saveTooltip} icon="save" onClick={onSave} status={isDirty ? "dirty" : "saved"} className="rail-save-action" />
+        <RailAction label={saveTooltip} icon="save" onClick={onSave} status={isDirty ? "dirty" : undefined} className="rail-save-action" />
         <RailAction label="Reload saved data" icon="reload" onClick={onReload} />
         <RailAction label="Import JSON" icon="import" onClick={onImport} />
         <RailAction label="Export JSON" icon="export" onClick={onExport} />
