@@ -1,6 +1,6 @@
-import type { DataResponse, Dataset, DerivedMetric, RangeKey, SyncMetadata, SummaryMetric, Entry } from "../lib/types";
+import type { DataResponse, Dataset, DerivedMetric, RangeKey, SyncMetadata, SummaryMetric } from "../lib/types";
 import { ASSET_KEYS } from "./config";
-import { selectPeriod } from "./insights";
+import { getSnapshotTotals, selectPeriod } from "./insights";
 
 export function buildLocalDataResponse(dataset: Dataset, range: RangeKey, sync: SyncMetadata | null): DataResponse {
   const entries = [...dataset.entries].sort((a, b) => a.date.localeCompare(b.date));
@@ -9,28 +9,26 @@ export function buildLocalDataResponse(dataset: Dataset, range: RangeKey, sync: 
   let previousNetWorth: number | null = null;
 
   for (const entry of entries) {
-    const liquidBuffer = entry.liquid.bank + entry.liquid.sodexo;
-    const hardBalances = liquidBuffer + entry.hard_assets.fd + entry.hard_assets.stocks_wallet;
-    const invested = ASSET_KEYS.reduce((sum, asset) => sum + (entry.market_assets[asset]?.invested ?? 0), 0);
-    const marketExposure = ASSET_KEYS.reduce((sum, asset) => sum + (entry.market_assets[asset]?.current ?? 0), 0);
-    const currentNetWorth = hardBalances + marketExposure;
-    const hardCapital = hardBalances + invested;
+    const totals = getSnapshotTotals(entry);
     const allocationByAsset: Record<string, number> = {};
-    for (const asset of ASSET_KEYS) allocationByAsset[asset] = currentNetWorth > 0 ? (entry.market_assets[asset]?.current ?? 0) / currentNetWorth : 0;
-    allocationByAsset.liquid = currentNetWorth > 0 ? liquidBuffer / currentNetWorth : 0;
-    allocationByAsset.fd = currentNetWorth > 0 ? entry.hard_assets.fd / currentNetWorth : 0;
-    allocationByAsset.stocks_wallet = currentNetWorth > 0 ? entry.hard_assets.stocks_wallet / currentNetWorth : 0;
+    for (const asset of ASSET_KEYS) {
+      allocationByAsset[asset] = totals.netWorth > 0 ? (entry.marketAssets?.[asset]?.current ?? 0) / totals.netWorth : 0;
+    }
+    allocationByAsset.liquid = totals.netWorth > 0 ? totals.liquidBuffer / totals.netWorth : 0;
+    allocationByAsset.fd = totals.netWorth > 0 ? (entry.hardAssets?.fd ?? 0) / totals.netWorth : 0;
+    allocationByAsset.stocksWallet = totals.netWorth > 0 ? (entry.hardAssets?.stocksWallet ?? 0) / totals.netWorth : 0;
     derived[entry.id] = {
-      hardCapital,
-      currentNetWorth,
-      unrealizedGain: currentNetWorth - hardCapital,
-      liquidBuffer,
-      marketExposure,
-      netWorthAddition: previousNetWorth === null ? null : currentNetWorth - previousNetWorth,
+      hardCapital: totals.hardCapital,
+      currentNetWorth: totals.netWorth,
+      unrealizedGain: totals.unrealizedGain,
+      liquidBuffer: totals.liquidBuffer,
+      marketExposure: totals.marketValue,
+      employerEquityExposure: totals.employerEquityExposure,
+      netWorthAddition: previousNetWorth === null ? null : totals.netWorth - previousNetWorth,
       allocationByAsset,
       monthLabel: entry.date
     };
-    previousNetWorth = currentNetWorth;
+    previousNetWorth = totals.netWorth;
   }
 
   const latest = period.latest;
@@ -42,6 +40,7 @@ export function buildLocalDataResponse(dataset: Dataset, range: RangeKey, sync: 
     latestNetWorth: metric?.currentNetWorth ?? 0,
     latestHardCapital: metric?.hardCapital ?? 0,
     latestLiquidBuffer: metric?.liquidBuffer ?? 0,
+    latestEmployerEquityExposure: metric?.employerEquityExposure ?? 0,
     allocationByAsset: metric?.allocationByAsset ?? {},
     totalUnrealized: metric?.unrealizedGain ?? 0
   };

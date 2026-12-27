@@ -7,8 +7,8 @@ import { analyticsPeriodLabel } from "../utils/router";
 import { InfoTooltip } from "./InfoTooltip";
 import { CompactCurrency } from "./CompactCurrency";
 import { SegmentedControl } from "./FormControls";
-import { ASSET_KEYS, ASSET_LABELS, getAssetPalette, getLiquidityPalette } from "../utils/config";
-import { formatChartMonth, formatCompactCurrency, formatCurrency, formatDateLabel, formatSigned, formatSignedPercent, getNiceAxisBounds } from "../utils/format";
+import { ASSET_LABELS, getAssetPalette, getLiquidityPalette, getVisibleMarketAssets } from "../utils/config";
+import { formatChartMonth, formatCompactCurrency, formatCurrency, formatDateLabel, formatPercent, formatSigned, formatSignedPercent, getNiceAxisBounds } from "../utils/format";
 import { getSnapshotTotals, selectPeriod } from "../utils/insights";
 
 ChartJS.register(...registerables);
@@ -33,6 +33,8 @@ export function AnalyticsDashboard({ response, returns, returnsLoading, masked, 
   const assetColors = getAssetPalette(themeMode);
   const liquidityColors = getLiquidityPalette(themeMode);
   const allEntries = dataset ? [...dataset.entries].sort((a, b) => a.date.localeCompare(b.date)) : [];
+  const visibleAssets = getVisibleMarketAssets(allEntries, dataset?.equityProfile);
+  const visibleAssetKeys = visibleAssets.map((asset) => asset.key);
   const period = selectPeriod(allEntries, selectedPeriod);
   const entries = period.entries;
   const anchor = period.anchor;
@@ -49,10 +51,10 @@ export function AnalyticsDashboard({ response, returns, returnsLoading, masked, 
   const netWorthColor = themeMode === "dark" ? "#91A3FF" : "#2447F5";
   const marketFill = themeMode === "dark" ? "rgba(104,120,179,.28)" : "rgba(184,196,255,.55)";
   const liquidity = latest ? [
-    { key: "bank", label: "Bank balance", value: latest.liquid.bank, color: liquidityColors.bank },
-    { key: "sodexo", label: "Sodexo / other cash", value: latest.liquid.sodexo, color: liquidityColors.sodexo },
-    { key: "fd", label: "Fixed deposit", value: latest.hard_assets.fd, color: liquidityColors.fd },
-    { key: "stocks_wallet", label: "Stocks wallet", value: latest.hard_assets.stocks_wallet, color: liquidityColors.stocks_wallet }
+    { key: "bank", label: "Bank balance", value: latest.liquid?.bank ?? 0, color: liquidityColors.bank },
+    { key: "sodexo", label: "Sodexo / other cash", value: latest.liquid?.sodexo ?? 0, color: liquidityColors.sodexo },
+    { key: "fd", label: "Fixed deposit", value: latest.hardAssets?.fd ?? 0, color: liquidityColors.fd },
+    { key: "stocksWallet", label: "Stocks wallet", value: latest.hardAssets?.stocksWallet ?? 0, color: liquidityColors.stocksWallet }
   ] : [];
   const availableLiquidity = liquidity.reduce((sum, item) => sum + item.value, 0);
   const chartLabel = themeMode === "dark" ? "#AAA9A2" : "#75736D";
@@ -84,23 +86,67 @@ export function AnalyticsDashboard({ response, returns, returnsLoading, masked, 
     plugins: {
       legend: { display: false },
       tooltip: {
-        backgroundColor: themeMode === "dark" ? "#252622" : "#FFFFFF",
-        borderColor: themeMode === "dark" ? "#41413A" : "#DAD6CD",
-        borderWidth: 1,
-        cornerRadius: 12,
-        displayColors: false,
-        padding: 12,
-        titleFont: { size: 10, weight: 600 },
-        bodyFont: { size: 13, weight: 700 },
-        titleColor: themeMode === "dark" ? "#AAA69C" : "#6B6860",
-        bodyColor: themeMode === "dark" ? "#F4F2ED" : "#111111",
-        callbacks: {
-          title(items) {
-            const timestamp = Number(items[0]?.parsed.x ?? 0);
+        enabled: false,
+        external(context) {
+          const { chart, tooltip } = context;
+          let tooltipEl = chart.canvas.parentNode?.querySelector(".apple-chart-tooltip") as HTMLElement | null;
+
+          if (!tooltipEl) {
+            tooltipEl = document.createElement("div");
+            tooltipEl.className = "apple-chart-tooltip";
+            chart.canvas.parentNode?.appendChild(tooltipEl);
+          }
+
+          if (tooltip.opacity === 0) {
+            tooltipEl.style.opacity = "0";
+            return;
+          }
+
+          if (tooltip.body) {
+            const timestamp = Number(tooltip.dataPoints[0]?.parsed.x ?? 0);
             const entry = entries.find((item) => Date.parse(`${item.date}T00:00:00Z`) === timestamp);
-            return entry ? fullDate(entry.date) : "Snapshot";
-          },
-          label(context) { return `Net worth: ${formatCurrency(Number(context.parsed.y), masked)}`; }
+            const dateText = entry ? formatDateLabel(entry.date).toUpperCase() : "";
+
+            const nwVal = Number(tooltip.dataPoints[0]?.parsed.y ?? 0);
+            const note = entry?.expensesNote?.trim();
+
+            let html = `<div class="apple-chart-tooltip-date">${dateText}</div>`;
+            html += `<div class="apple-chart-tooltip-rows">`;
+            html += `
+              <div class="apple-chart-tooltip-row">
+                <span class="apple-chart-tooltip-metric">
+                  <i class="dot is-networth"></i> Net worth
+                </span>
+                <span class="apple-chart-tooltip-val">${formatCurrency(nwVal, masked)}</span>
+              </div>`;
+            html += `</div>`;
+
+            if (note) {
+              html += `
+                <div class="apple-chart-tooltip-note">
+                  <p class="apple-chart-tooltip-note-text">${note}</p>
+                </div>`;
+            }
+
+            tooltipEl.innerHTML = html;
+          }
+
+          const { offsetLeft: positionX, offsetTop: positionY } = chart.canvas;
+          const tooltipWidth = tooltipEl.offsetWidth || 210;
+          const tooltipHeight = tooltipEl.offsetHeight || 80;
+          const parentWidth = (chart.canvas.parentNode as HTMLElement)?.offsetWidth || chart.width;
+
+          let left = positionX + tooltip.caretX - tooltipWidth / 2;
+          left = Math.max(8, Math.min(parentWidth - tooltipWidth - 8, left));
+
+          let top = positionY + tooltip.caretY - tooltipHeight - 14;
+          if (top < 8) {
+            top = positionY + tooltip.caretY + 14;
+          }
+
+          tooltipEl.style.left = `${left}px`;
+          tooltipEl.style.top = `${top}px`;
+          tooltipEl.style.opacity = "1";
         }
       }
     },
@@ -196,11 +242,16 @@ export function AnalyticsDashboard({ response, returns, returnsLoading, masked, 
       <section className="ruled-panel performance-panel" aria-labelledby="returns-heading">
           <div className="performance-heading">
           <div className="section-heading"><div><h2 id="returns-heading">Investment performance</h2><p>Annualized return, weighted by when contributions were recorded.</p></div></div>
-          <div className="portfolio-xirr"><span>Market return <InfoTooltip text="Annualized, money-weighted XIRR for the selected period." /></span><strong className={returns?.marketPortfolio.value !== null && (returns?.marketPortfolio.value ?? 0) < 0 ? "is-negative" : ""}>{returnsLoading ? "…" : formatReturn(returns?.marketPortfolio.value ?? null, masked)}</strong><small>a year</small></div>
+          <div className="performance-stats">
+            {latestTotals && latestTotals.employerEquityValue > 0 ? (
+              <div className="portfolio-xirr employer-equity-stat"><span>Employer equity <InfoTooltip text="Combined RSU + ESPP share value as a percentage of net worth." /></span><strong>{formatPercent(latestTotals.employerEquityExposure, masked)}</strong><small>{formatCompactCurrency(latestTotals.employerEquityValue, masked)} · RSU + ESPP</small></div>
+            ) : null}
+            <div className="portfolio-xirr"><span>Market return <InfoTooltip text="Annualized, money-weighted XIRR for the selected period." /></span><strong className={returns?.marketPortfolio.value !== null && (returns?.marketPortfolio.value ?? 0) < 0 ? "is-negative" : ""}>{returnsLoading ? "…" : formatReturn(returns?.marketPortfolio.value ?? null, masked)}</strong><small>a year</small></div>
+          </div>
         </div>
         {returnsLoading ? <p className="panel-empty">Calculating returns…</p> : returns ? (
           <div className="return-rows">
-            {ASSET_KEYS.map((asset) => {
+            {visibleAssetKeys.map((asset) => {
               const result = returns.perAsset.perAsset[asset];
               if (!result) return null;
               const value = result.value;
@@ -220,8 +271,8 @@ export function AnalyticsDashboard({ response, returns, returnsLoading, masked, 
 
       <section className="ruled-panel asset-trends-panel" aria-labelledby="asset-trends-heading">
         <div className="section-heading"><div><h2 id="asset-trends-heading">Unrealized gain / loss by asset</h2><p>Current value minus invested principal at each snapshot.</p></div></div>
-        {entries.length > 0 ? <div className="asset-trend-grid">{ASSET_KEYS.map((asset) => <AssetTrend key={asset} asset={asset} entries={entries} masked={masked} tone={assetColors[asset]} chartLabel={chartLabel} chartGrid={chartGrid} />)}</div> : <p className="panel-empty">No snapshots in this period.</p>}
-        {entries.length > 0 ? <details className="trend-data-details"><summary><span>View exact values</span><i aria-hidden="true" /></summary><div className="trend-table-scroll"><table className="trend-table"><thead><tr><th>Snapshot</th>{ASSET_KEYS.map((asset) => <th key={asset}>{ASSET_LABELS[asset]}</th>)}</tr></thead><tbody>{[...entries].reverse().map((entry) => <tr key={entry.id}><th>{fullDate(entry.date)}</th>{ASSET_KEYS.map((asset) => { const value = entry.market_assets[asset].current - entry.market_assets[asset].invested; const tone = masked ? "" : value > 0 ? "is-positive" : value < 0 ? "is-negative" : "trend-value-neutral"; return <td key={asset} className={tone}>{formatSigned(value, masked)}</td>; })}</tr>)}</tbody></table></div></details> : null}
+        {entries.length > 0 ? <div className={`asset-trend-grid${visibleAssetKeys.length > 4 ? " is-extended" : ""}`}>{visibleAssetKeys.map((asset) => <AssetTrend key={asset} asset={asset} entries={entries} masked={masked} tone={assetColors[asset]} chartLabel={chartLabel} chartGrid={chartGrid} />)}</div> : <p className="panel-empty">No snapshots in this period.</p>}
+        {entries.length > 0 ? <details className="trend-data-details"><summary><span>View exact values</span><i aria-hidden="true" /></summary><div className="trend-table-scroll"><table className="trend-table"><thead><tr><th>Snapshot</th>{visibleAssetKeys.map((asset) => <th key={asset}>{ASSET_LABELS[asset]}</th>)}</tr></thead><tbody>{[...entries].reverse().map((entry) => <tr key={entry.id}><th>{fullDate(entry.date)}</th>{visibleAssetKeys.map((asset) => { const value = (entry.marketAssets?.[asset]?.current ?? 0) - (entry.marketAssets?.[asset]?.invested ?? 0); const tone = masked ? "" : value > 0 ? "is-positive" : value < 0 ? "is-negative" : "trend-value-neutral"; return <td key={asset} className={tone}>{formatSigned(value, masked)}</td>; })}</tr>)}</tbody></table></div></details> : null}
       </section>
       </> : null}
     </div>
@@ -233,7 +284,7 @@ function MovementRow({ label, value, masked, tone }: { label: string; value: num
 }
 
 function AssetTrend({ asset, entries, masked, tone, chartLabel, chartGrid }: { asset: string; entries: Entry[]; masked: boolean; tone: string; chartLabel: string; chartGrid: string }) {
-  const points = entries.map((entry) => ({ x: Date.parse(`${entry.date}T00:00:00Z`), y: entry.market_assets[asset].current - entry.market_assets[asset].invested }));
+  const points = entries.map((entry) => ({ x: Date.parse(`${entry.date}T00:00:00Z`), y: (entry.marketAssets?.[asset]?.current ?? 0) - (entry.marketAssets?.[asset]?.invested ?? 0) }));
   const latest = points[points.length - 1]?.y ?? 0;
   const values = points.map((point) => point.y);
   const axis = getNiceAxisBounds(values);
@@ -259,7 +310,33 @@ function AssetTrend({ asset, entries, masked, tone, chartLabel, chartGrid }: { a
     responsive: true,
     maintainAspectRatio: false,
     interaction: { mode: "index", intersect: false },
-    plugins: { legend: { display: false }, tooltip: { backgroundColor: chartLabel === "#AAA9A2" ? "#252622" : "#FFFFFF", borderColor: chartLabel === "#AAA9A2" ? "#41413A" : "#DAD6CD", borderWidth: 1, cornerRadius: 12, displayColors: false, padding: 12, titleFont: { size: 10, weight: 600 }, bodyFont: { size: 13, weight: 700 }, titleColor: chartLabel, bodyColor: chartLabel === "#AAA9A2" ? "#F4F2ED" : "#111111", callbacks: { title(items) { const entry = entries.find((item) => Date.parse(`${item.date}T00:00:00Z`) === Number(items[0]?.parsed.x ?? 0)); return entry ? fullDate(entry.date) : "Snapshot"; }, label(context) { return `${ASSET_LABELS[asset]}: ${formatSigned(Number(context.parsed.y), masked)}`; } } } },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: chartLabel === "#AAA9A2" ? "#1E1F1C" : "#FFFFFF",
+        borderColor: chartLabel === "#AAA9A2" ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.10)",
+        borderWidth: 1,
+        cornerRadius: 14,
+        displayColors: false,
+        padding: { top: 10, right: 14, bottom: 10, left: 14 },
+        titleFont: { size: 10, weight: 700 },
+        bodyFont: { size: 14, weight: 700 },
+        titleColor: chartLabel,
+        bodyColor: chartLabel === "#AAA9A2" ? "#F4F2ED" : "#111111",
+        callbacks: {
+          title(items) {
+            const entry = entries.find((item) => Date.parse(`${item.date}T00:00:00Z`) === Number(items[0]?.parsed.x ?? 0));
+            return entry ? formatDateLabel(entry.date).toUpperCase() : "SNAPSHOT";
+          },
+          label(context) {
+            return formatSigned(Number(context.parsed.y), masked);
+          },
+          afterLabel() {
+            return `${ASSET_LABELS[asset]} gain/loss`;
+          }
+        }
+      }
+    },
     scales: {
       x: { type: "linear", grid: { display: false }, border: { display: false }, ticks: { display: false } },
       y: { position: "right", min: axis.min, max: axis.max, grid: { color: chartGrid }, border: { display: false }, ticks: { maxTicksLimit: 3, stepSize: axis.step, color: chartLabel, callback(value) { return masked ? "" : formatCompactCurrency(Number(value), false); } } }

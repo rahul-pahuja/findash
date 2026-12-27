@@ -32,7 +32,7 @@ export function Charts({ response, dataset, masked, themeMode, chartRange, onCha
   const latestTotals = latest ? getSnapshotTotals(latest) : null;
   const chartGrid = themeMode === "dark" ? "rgba(245,244,239,.10)" : "rgba(22,22,20,.09)";
   const chartLabel = themeMode === "dark" ? "#AAA9A2" : "#75736D";
-  const notes = progressionEntries.filter((entry) => Boolean(entry.expenses_note.trim()));
+  const notes = progressionEntries.filter((entry) => Boolean((entry.expensesNote ?? "").trim()));
   const progressionPoints = progressionEntries.map((entry) => ({ x: Date.parse(`${entry.date}T00:00:00Z`), y: getSnapshotTotals(entry).netWorth }));
   const hardCapitalPoints = progressionEntries.map((entry) => ({ x: Date.parse(`${entry.date}T00:00:00Z`), y: getSnapshotTotals(entry).hardCapital }));
   const progressionAxis = getNiceAxisBounds([...progressionPoints, ...hardCapitalPoints].map((point) => point.y));
@@ -116,34 +116,82 @@ export function Charts({ response, dataset, masked, themeMode, chartRange, onCha
     plugins: {
       legend: { display: false },
       tooltip: {
+        enabled: false,
         filter(context) { return context.datasetIndex < 2; },
-        backgroundColor: themeMode === "dark" ? "#252622" : "#FFFFFF",
-        borderColor: themeMode === "dark" ? "#41413A" : "#DAD6CD",
-        borderWidth: 1,
-        cornerRadius: 12,
-        displayColors: false,
-        padding: { top: 8, right: 10, bottom: 8, left: 10 },
-        titleFont: { size: 10, weight: 600 },
-        bodyFont: { size: 11, weight: 550 },
-        titleColor: themeMode === "dark" ? "#AAA69C" : "#6B6860",
-        bodyColor: themeMode === "dark" ? "#F4F2ED" : "#111111",
-        callbacks: {
-          title(items) {
-            const timestamp = Number(items[0]?.parsed.x ?? 0);
-            const entry = progressionEntries.find((item) => Date.parse(`${item.date}T00:00:00Z`) === timestamp);
-            return entry ? formatDateLabel(entry.date) : "Snapshot";
-          },
-          label(context) {
-            const value = Number(context.parsed.y);
-            return `${context.dataset.label}: ${formatCurrency(value, masked)}`;
-          },
-          afterBody(items) {
-            const timestamp = Number(items[0]?.parsed.x ?? 0);
-            const entry = progressionEntries.find((item) => Date.parse(`${item.date}T00:00:00Z`) === timestamp);
-            if (!entry?.expenses_note) return [];
-            const note = entry.expenses_note.trim();
-            return [`Note: ${note.length > 78 ? `${note.slice(0, 75).trimEnd()}…` : note}`];
+        external(context) {
+          const { chart, tooltip } = context;
+          let tooltipEl = chart.canvas.parentNode?.querySelector(".apple-chart-tooltip") as HTMLElement | null;
+
+          if (!tooltipEl) {
+            tooltipEl = document.createElement("div");
+            tooltipEl.className = "apple-chart-tooltip";
+            chart.canvas.parentNode?.appendChild(tooltipEl);
           }
+
+          if (tooltip.opacity === 0) {
+            tooltipEl.style.opacity = "0";
+            return;
+          }
+
+          if (tooltip.body) {
+            const timestamp = Number(tooltip.dataPoints[0]?.parsed.x ?? 0);
+            const entry = progressionEntries.find((item) => Date.parse(`${item.date}T00:00:00Z`) === timestamp);
+            const dateText = entry ? formatDateLabel(entry.date).toUpperCase() : "";
+
+            const nwPoint = tooltip.dataPoints.find((dp) => dp.datasetIndex === 0);
+            const hcPoint = tooltip.dataPoints.find((dp) => dp.datasetIndex === 1);
+            const nwVal = nwPoint ? Number(nwPoint.parsed.y) : null;
+            const hcVal = hcPoint ? Number(hcPoint.parsed.y) : null;
+            const note = entry?.expensesNote?.trim();
+
+            let html = `<div class="apple-chart-tooltip-date">${dateText}</div>`;
+            html += `<div class="apple-chart-tooltip-rows">`;
+            if (nwVal !== null) {
+              html += `
+                <div class="apple-chart-tooltip-row">
+                  <span class="apple-chart-tooltip-metric">
+                    <i class="dot is-networth"></i> Net worth
+                  </span>
+                  <span class="apple-chart-tooltip-val">${formatCurrency(nwVal, masked)}</span>
+                </div>`;
+            }
+            if (hcVal !== null) {
+              html += `
+                <div class="apple-chart-tooltip-row">
+                  <span class="apple-chart-tooltip-metric">
+                    <i class="dot is-hardcapital"></i> Hard capital
+                  </span>
+                  <span class="apple-chart-tooltip-val">${formatCurrency(hcVal, masked)}</span>
+                </div>`;
+            }
+            html += `</div>`;
+
+            if (note) {
+              html += `
+                <div class="apple-chart-tooltip-note">
+                  <p class="apple-chart-tooltip-note-text">${note}</p>
+                </div>`;
+            }
+
+            tooltipEl.innerHTML = html;
+          }
+
+          const { offsetLeft: positionX, offsetTop: positionY } = chart.canvas;
+          const tooltipWidth = tooltipEl.offsetWidth || 230;
+          const tooltipHeight = tooltipEl.offsetHeight || 110;
+          const parentWidth = (chart.canvas.parentNode as HTMLElement)?.offsetWidth || chart.width;
+
+          let left = positionX + tooltip.caretX - tooltipWidth / 2;
+          left = Math.max(8, Math.min(parentWidth - tooltipWidth - 8, left));
+
+          let top = positionY + tooltip.caretY - tooltipHeight - 14;
+          if (top < 8) {
+            top = positionY + tooltip.caretY + 14;
+          }
+
+          tooltipEl.style.left = `${left}px`;
+          tooltipEl.style.top = `${top}px`;
+          tooltipEl.style.opacity = "1";
         }
       }
     },
@@ -179,12 +227,14 @@ export function Charts({ response, dataset, masked, themeMode, chartRange, onCha
   };
 
   const allocationItems = latest ? [
-    ...ASSET_KEYS.map((asset) => ({ key: asset, label: ASSET_LABELS[asset], value: latest.market_assets[asset].current })),
+    ...ASSET_KEYS.map((asset) => ({ key: asset, label: ASSET_LABELS[asset], value: latest.marketAssets?.[asset]?.current ?? 0 })),
     { key: "liquid", label: "Cash buffer", value: latestTotals?.liquidBuffer ?? 0 },
-    { key: "other", label: "Deposits + wallet", value: latest.hard_assets.fd + latest.hard_assets.stocks_wallet }
+    { key: "other", label: "Deposits + wallet", value: (latest.hardAssets?.fd ?? 0) + (latest.hardAssets?.stocksWallet ?? 0) }
   ].filter((item) => item.value > 0).sort((a, b) => b.value - a.value) : [];
   const allocationTotal = latestTotals?.netWorth ?? 0;
   const largestAllocation = allocationTotal > 0 ? allocationItems[0] : null;
+  const employerEquityValue = latestTotals?.employerEquityValue ?? 0;
+  const employerEquityExposure = latestTotals?.employerEquityExposure ?? 0;
 
   return (
     <section className="dashboard-visual-grid" aria-label="Wealth over time and asset allocation">
@@ -213,6 +263,7 @@ export function Charts({ response, dataset, masked, themeMode, chartRange, onCha
               ))}
             </div>
             {largestAllocation ? <p className="allocation-callout">Largest share: <strong>{largestAllocation.label}</strong> · {formatPercent(largestAllocation.value / allocationTotal, masked)} of current net worth.</p> : null}
+            {employerEquityValue > 0 ? <p className="allocation-callout allocation-employer-equity">Employer equity (RSU + ESPP): <strong>{formatCompactCurrency(employerEquityValue, masked)}</strong> · {formatPercent(employerEquityExposure, masked)} of net worth.</p> : null}
           </>
         ) : <p className="chart-empty">No asset values in this snapshot.</p>}
       </ChartPanel>

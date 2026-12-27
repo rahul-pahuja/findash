@@ -57,13 +57,13 @@ Typography uses the system SF stack with Inter fallback, tabular numerals, 400/5
       "id": "YYYY-MM-DD",
       "date": "YYYY-MM-DD",
       "liquid": { "bank": 0, "sodexo": 0 },
-      "hard_assets": { "stocks_wallet": 0, "fd": 0 },
-      "market_assets": {},
+      "hardAssets": { "stocksWallet": 0, "fd": 0 },
+      "marketAssets": {},
       "oneOffs": [],
-      "expenses_note": ""
+      "expensesNote": ""
     }
   ],
-  "meta": { "currency": "INR", "created": "", "last_updated": "" },
+  "meta": { "currency": "INR", "created": "", "lastUpdated": "" },
   "incomeHistory": [{ "from": "YYYY-MM-DD", "monthlyAmount": 0 }],
   "expenseHistory": [{ "from": "YYYY-MM-DD", "monthlyAmount": 0 }],
   "goals": [],
@@ -120,6 +120,7 @@ The working `data.json` has been migrated to schema v2. It retains all 49 snapsh
 ### 5. Plan and Settings
 
 - [x] Add multiple goals with amount, optional user target date, and distinct calculated scenario dates.
+- [x] Render goals as an Apple-style horizontal scroll-snap card rail with the add-goal action in the section header.
 - [x] Add dated income/expense history and assumption inputs in Settings.
 - [x] Derive savings rate and emergency runway only when the corresponding input exists; otherwise explain what to enter.
 - [x] Include JSON save, reload, import, and export actions.

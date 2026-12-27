@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"time"
 
@@ -12,6 +13,15 @@ import (
 
 type Handler struct {
 	DataPath string
+}
+
+type dataResponseV3 struct {
+	Dataset         store.DatasetV3               `json:"dataset"`
+	Derived         map[string]calc.DerivedMetric `json:"derived"`
+	VisibleEntryIDs []string                      `json:"visibleEntryIds"`
+	Summary         calc.SummaryMetric            `json:"summary"`
+	Range           calc.RangeMeta                `json:"range"`
+	Sync            store.SyncMetadata            `json:"sync"`
 }
 
 func NewHandler(dataPath string) Handler {
@@ -26,14 +36,19 @@ func (h Handler) GetData(w http.ResponseWriter, r *http.Request) {
 	}
 	rangeKey := r.URL.Query().Get("range")
 	response := calc.BuildDataResponse(dataset, rangeKey, store.SyncInfo(h.DataPath))
-	writeJSON(w, http.StatusOK, response)
+	writeJSON(w, http.StatusOK, toDataResponseV3(response))
 }
 
 func (h Handler) SaveData(w http.ResponseWriter, r *http.Request) {
 	defer r.Body.Close()
-	var dataset store.Dataset
-	if err := json.NewDecoder(r.Body).Decode(&dataset); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON payload"})
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "failed to read payload"})
+		return
+	}
+	dataset, err := store.DecodeDatasetJSON(raw)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	if err := store.SaveDataset(h.DataPath, dataset); err != nil {
@@ -46,7 +61,7 @@ func (h Handler) SaveData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response := calc.BuildDataResponse(updated, "ALL", store.SyncInfo(h.DataPath))
-	writeJSON(w, http.StatusOK, response)
+	writeJSON(w, http.StatusOK, toDataResponseV3(response))
 }
 
 func (h Handler) GetXIRR(w http.ResponseWriter, r *http.Request) {
@@ -68,16 +83,24 @@ func (h Handler) GetXIRR(w http.ResponseWriter, r *http.Request) {
 func (h Handler) xirrDataset(r *http.Request) (store.Dataset, error) {
 	if r.Method == http.MethodPost {
 		defer r.Body.Close()
-		var dataset store.Dataset
-		if err := json.NewDecoder(r.Body).Decode(&dataset); err != nil {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
 			return store.Dataset{}, err
 		}
-		if err := store.ValidateDataset(&dataset); err != nil {
-			return store.Dataset{}, err
-		}
-		return dataset, nil
+		return store.DecodeDatasetJSON(raw)
 	}
 	return store.LoadDataset(h.DataPath)
+}
+
+func toDataResponseV3(response calc.DataResponse) dataResponseV3 {
+	return dataResponseV3{
+		Dataset:         store.ToV3(response.Dataset),
+		Derived:         response.Derived,
+		VisibleEntryIDs: response.VisibleEntryIDs,
+		Summary:         response.Summary,
+		Range:           response.Range,
+		Sync:            response.Sync,
+	}
 }
 
 func parseOptionalDate(value string) *time.Time {

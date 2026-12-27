@@ -124,3 +124,118 @@ func TestValidateDatasetRejectsInvalidDate(t *testing.T) {
 		t.Fatal("expected invalid date validation error")
 	}
 }
+
+func TestEquityProfileRoundTripAndValidation(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "data.json")
+	data := NewSampleDataset()
+	data.Entries[0].MarketAssets["rsu"] = MarketAsset{Invested: 300000, Current: 340000}
+	data.Entries[0].MarketAssets["espp"] = MarketAsset{Invested: 120000, Current: 148000}
+	data.EquityProfile = &EquityProfile{
+		EmploymentType: "salaried",
+		Companies: []CompanyRecord{
+			{
+				ID:               "co-current",
+				Name:             "Acme Corp",
+				StartDate:        "2024-04-01",
+				AnnualBaseSalary: 3600000,
+				AnnualBonus:      500000,
+				HasRsu:           true,
+				HasEspp:          true,
+				Espp: &EsppPlan{
+					Enabled:              true,
+					PercentOfBase:        10,
+					DiscountPercent:      15,
+					OfferingPeriodMonths: 6,
+					StartDate:            "2024-07-01",
+				},
+			},
+			{
+				ID:               "co-past",
+				Name:             "Old Co",
+				StartDate:        "2021-06-01",
+				EndDate:          "2024-03-31",
+				AnnualBaseSalary: 2000000,
+				AnnualBonus:      200000,
+			},
+		},
+		RsuGrants: []RsuGrant{
+			{
+				ID:           "grant-1",
+				Label:        "Joining grant",
+				Company:      "Acme Corp",
+				GrantDate:    "2024-04-01",
+				TotalValue:   1600000,
+				CliffMonths:  12,
+				CliffPercent: 25,
+				VestCadence:  "monthly",
+				TotalMonths:  48,
+			},
+		},
+	}
+
+	if err := SaveDataset(path, data); err != nil {
+		t.Fatalf("save dataset: %v", err)
+	}
+	loaded, err := LoadDataset(path)
+	if err != nil {
+		t.Fatalf("load dataset: %v", err)
+	}
+	if loaded.EquityProfile == nil || loaded.EquityProfile.EmploymentType != "salaried" {
+		t.Fatalf("unexpected equity profile: %+v", loaded.EquityProfile)
+	}
+	if len(loaded.EquityProfile.Companies) != 2 || loaded.EquityProfile.Companies[0].AnnualBonus != 500000 {
+		t.Fatalf("unexpected companies: %+v", loaded.EquityProfile.Companies)
+	}
+	if loaded.EquityProfile.Companies[0].Espp == nil || loaded.EquityProfile.Companies[0].Espp.DiscountPercent != 15 {
+		t.Fatalf("unexpected ESPP plan: %+v", loaded.EquityProfile.Companies[0].Espp)
+	}
+	if loaded.EquityProfile.Companies[1].EndDate != "2024-03-31" {
+		t.Fatalf("unexpected past company end date: %+v", loaded.EquityProfile.Companies[1])
+	}
+	if len(loaded.EquityProfile.RsuGrants) != 1 || loaded.EquityProfile.RsuGrants[0].VestCadence != "monthly" {
+		t.Fatalf("unexpected RSU grants: %+v", loaded.EquityProfile.RsuGrants)
+	}
+	if loaded.Entries[0].MarketAssets["rsu"].Current != 340000 || loaded.Entries[0].MarketAssets["espp"].Current != 148000 {
+		t.Fatalf("expected rsu/espp round-trip values, got %+v", loaded.Entries[0].MarketAssets)
+	}
+
+	cases := []struct {
+		name   string
+		mutate func(*EquityProfile)
+	}{
+		{"invalid employmentType", func(p *EquityProfile) { p.EmploymentType = "contractor" }},
+		{"duplicate company id", func(p *EquityProfile) { p.Companies = append(p.Companies, p.Companies[0]) }},
+		{"end date before start date", func(p *EquityProfile) { p.Companies[0].EndDate = "2023-01-01" }},
+		{"negative salary", func(p *EquityProfile) { p.Companies[0].AnnualBaseSalary = -1 }},
+		{"negative bonus", func(p *EquityProfile) { p.Companies[0].AnnualBonus = -1 }},
+		{"percent of base > 100", func(p *EquityProfile) { p.Companies[0].Espp.PercentOfBase = 101 }},
+		{"discount >= 100", func(p *EquityProfile) { p.Companies[0].Espp.DiscountPercent = 100 }},
+		{"invalid espp startDate", func(p *EquityProfile) { p.Companies[0].Espp.StartDate = "2024-99-01" }},
+		{"cliff > totalMonths", func(p *EquityProfile) { p.RsuGrants[0].CliffMonths = 60 }},
+		{"cliffPercent > 100", func(p *EquityProfile) { p.RsuGrants[0].CliffPercent = 120 }},
+		{"invalid cadence", func(p *EquityProfile) { p.RsuGrants[0].VestCadence = "weekly" }},
+		{"duplicate grant id", func(p *EquityProfile) { p.RsuGrants = append(p.RsuGrants, p.RsuGrants[0]) }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			bad := NewSampleDataset()
+			bad.EquityProfile = &EquityProfile{
+				EmploymentType: "salaried",
+				Companies: []CompanyRecord{{
+					ID: "c1", Name: "Acme", StartDate: "2024-01-01",
+					AnnualBaseSalary: 1000000, AnnualBonus: 100000, HasEspp: true,
+					Espp: &EsppPlan{Enabled: true, PercentOfBase: 10, DiscountPercent: 15, OfferingPeriodMonths: 6},
+				}},
+				RsuGrants: []RsuGrant{{
+					ID: "g1", Label: "Grant", GrantDate: "2025-01-01",
+					TotalValue: 100000, CliffMonths: 12, CliffPercent: 25, VestCadence: "annual", TotalMonths: 48,
+				}},
+			}
+			tc.mutate(bad.EquityProfile)
+			if err := ValidateDataset(&bad); err == nil {
+				t.Fatalf("expected validation error for %s", tc.name)
+			}
+		})
+	}
+}

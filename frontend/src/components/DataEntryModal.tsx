@@ -1,17 +1,23 @@
 import { useEffect, useRef, useState } from "react";
-import type { Entry } from "../lib/types";
-import { ASSET_KEYS, ASSET_LABELS } from "../utils/config";
-import { formatCurrency, formatDateLabel, formatSigned, formatSignedPercent } from "../utils/format";
+import type { Entry, EquityProfile } from "../lib/types";
+import { ASSET_KEYS, getAssetPalette, getVisibleMarketAssets } from "../utils/config";
+import { formatCompactCurrency, formatCurrency, formatDateLabel, formatSigned, formatSignedPercent } from "../utils/format";
+import { getSnapshotTotals } from "../utils/insights";
 import { FormInput, SegmentedControl } from "./FormControls";
+import { DatePickerModal } from "./DatePickerModal";
+import { AlertModal } from "./AlertModal";
 
 interface Props {
   open: boolean;
   entry: Entry | null;
   initialDate?: string;
   masked: boolean;
+  themeMode?: "light" | "dark";
+  equityProfile?: EquityProfile;
   entries: Entry[];
   onClose: () => void;
   onSave: (entry: Entry) => void;
+  onDelete?: (id: string) => void;
 }
 
 function localToday() {
@@ -26,15 +32,10 @@ const emptyEntry = (): Entry => ({
   id: "",
   date: localToday(),
   liquid: { bank: 0, sodexo: 0 },
-  hard_assets: { stocks_wallet: 0, fd: 0 },
-  market_assets: {
-    mutual_funds: { invested: 0, current: 0 },
-    nps: { invested: 0, current: 0 },
-    stock_market: { invested: 0, current: 0 },
-    crypto: { invested: 0, current: 0 }
-  },
+  hardAssets: { stocksWallet: 0, fd: 0 },
+  marketAssets: Object.fromEntries(ASSET_KEYS.map((key) => [key, { invested: 0, current: 0 }])),
   oneOffs: [],
-  expenses_note: ""
+  expensesNote: ""
 });
 
 function draftFromLatest(entries: Entry[], initialDate?: string) {
@@ -42,29 +43,29 @@ function draftFromLatest(entries: Entry[], initialDate?: string) {
   const eligible = entries.filter((item) => item.date <= targetDate).sort((a, b) => a.date.localeCompare(b.date));
   const latest = eligible[eligible.length - 1];
   if (!latest) return { ...emptyEntry(), date: targetDate, id: targetDate };
+  const cloned = JSON.parse(JSON.stringify(latest)) as Entry;
+  const marketAssets: Entry["marketAssets"] = {};
+  for (const key of ASSET_KEYS) {
+    marketAssets[key] = {
+      invested: cloned.marketAssets?.[key]?.invested ?? 0,
+      current: cloned.marketAssets?.[key]?.current ?? 0
+    };
+  }
   return {
-    ...(JSON.parse(JSON.stringify(latest)) as Entry),
+    ...cloned,
     id: "",
     date: targetDate,
-    expenses_note: ""
+    marketAssets,
+    oneOffs: [],
+    expensesNote: ""
   };
-}
-
-function netWorthFor(entry: Entry) {
-  const balances = entry.liquid.bank + entry.liquid.sodexo + entry.hard_assets.stocks_wallet + entry.hard_assets.fd;
-  return balances + ASSET_KEYS.reduce((sum, asset) => sum + entry.market_assets[asset].current, 0);
-}
-
-function hardCapitalFor(entry: Entry) {
-  const balances = entry.liquid.bank + entry.liquid.sodexo + entry.hard_assets.stocks_wallet + entry.hard_assets.fd;
-  return balances + ASSET_KEYS.reduce((sum, asset) => sum + entry.market_assets[asset].invested, 0);
 }
 
 function dateLabel(date: string) {
   return formatDateLabel(date);
 }
 
-export function DataEntryModal({ open, entry, initialDate, masked, entries, onClose, onSave }: Props) {
+export function DataEntryModal({ open, entry, initialDate, masked, themeMode = "light", equityProfile, entries, onClose, onSave, onDelete }: Props) {
   const [draft, setDraft] = useState<Entry>(emptyEntry());
   const [noteOpen, setNoteOpen] = useState(false);
   const [editingAmounts, setEditingAmounts] = useState<Record<string, string>>({});
@@ -72,18 +73,25 @@ export function DataEntryModal({ open, entry, initialDate, masked, entries, onCl
   const [oneOffAmount, setOneOffAmount] = useState("");
   const [oneOffType, setOneOffType] = useState<"inflow" | "outflow">("inflow");
   const [oneOffOpen, setOneOffOpen] = useState(false);
-  const dateInputRef = useRef<HTMLInputElement>(null);
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const contentRef = useRef<HTMLElement>(null);
+  const dateBtnRef = useRef<HTMLButtonElement>(null);
   const initialDraftRef = useRef<string>("");
   const dirtyRef = useRef(false);
   const cancelRef = useRef<() => void>(() => {});
+  const assetPalette = getAssetPalette(themeMode);
 
   useEffect(() => {
-    const nextDraft = entry ?? draftFromLatest(entries, initialDate);
+    const nextDraft = entry ? JSON.parse(JSON.stringify(entry)) as Entry : draftFromLatest(entries, initialDate);
+    if (!nextDraft.marketAssets) nextDraft.marketAssets = {};
+    for (const key of ASSET_KEYS) {
+      if (!nextDraft.marketAssets[key]) nextDraft.marketAssets[key] = { invested: 0, current: 0 };
+    }
     setDraft(nextDraft);
     initialDraftRef.current = JSON.stringify(nextDraft);
     dirtyRef.current = false;
-    setNoteOpen(Boolean(entry?.expenses_note));
+    setNoteOpen(Boolean(entry?.expensesNote));
     setEditingAmounts({});
     setOneOffLabel(""); setOneOffAmount(""); setOneOffType("inflow");
     setOneOffOpen(false);
@@ -138,14 +146,16 @@ export function DataEntryModal({ open, entry, initialDate, masked, entries, onCl
       const chunks = path.split(".");
       let target = next as unknown as Record<string, unknown>;
       while (chunks.length > 1) {
-        target = target[chunks.shift()!] as Record<string, unknown>;
+        const key = chunks.shift()!;
+        if (!target[key] || typeof target[key] !== "object") target[key] = {};
+        target = target[key] as Record<string, unknown>;
       }
       target[chunks[0]] = numberValue;
       return next;
     });
   };
 
-  const handleBase = (field: "date" | "expenses_note", value: string) => {
+  const handleBase = (field: "date" | "expensesNote", value: string) => {
     setDraft((current) => {
       const next = { ...current, [field]: value };
       if (field === "date" && value) next.id = value;
@@ -175,24 +185,28 @@ export function DataEntryModal({ open, entry, initialDate, masked, entries, onCl
   );
 
   const balanceFields = [
-    { label: "Bank balance", id: "snapshot-bank", value: draft.liquid.bank, path: "liquid.bank" },
-    { label: "Sodexo / Other Cash", id: "snapshot-sodexo", value: draft.liquid.sodexo, path: "liquid.sodexo" },
-    { label: "Stocks wallet", id: "snapshot-wallet", value: draft.hard_assets.stocks_wallet, path: "hard_assets.stocks_wallet" },
-    { label: "Fixed deposit", id: "snapshot-fd", value: draft.hard_assets.fd, path: "hard_assets.fd" }
+    { label: "Bank balance", id: "snapshot-bank", value: draft.liquid?.bank ?? 0, path: "liquid.bank" },
+    { label: "Sodexo / Other Cash", id: "snapshot-sodexo", value: draft.liquid?.sodexo ?? 0, path: "liquid.sodexo" },
+    { label: "Stocks wallet", id: "snapshot-wallet", value: draft.hardAssets?.stocksWallet ?? 0, path: "hardAssets.stocksWallet" },
+    { label: "Fixed deposit", id: "snapshot-fd", value: draft.hardAssets?.fd ?? 0, path: "hardAssets.fd" }
   ];
 
-  const netWorth = netWorthFor(draft);
+  const totals = getSnapshotTotals(draft);
+  const netWorth = totals.netWorth;
   const previousEntry = entries
     .filter((candidate) => candidate.id !== entry?.id && candidate.date < draft.date)
     .sort((a, b) => b.date.localeCompare(a.date))[0];
-  const snapshotChange = previousEntry ? netWorth - netWorthFor(previousEntry) : null;
-  const capitalChange = previousEntry ? hardCapitalFor(draft) - hardCapitalFor(previousEntry) : null;
+  const previousTotals = previousEntry ? getSnapshotTotals(previousEntry) : null;
+  const snapshotChange = previousTotals ? netWorth - previousTotals.netWorth : null;
+  const capitalChange = previousTotals ? totals.hardCapital - previousTotals.hardCapital : null;
   const unrealizedChange = snapshotChange !== null && capitalChange !== null ? snapshotChange - capitalChange : null;
+  const daysSinceLast = previousEntry ? Math.round((Date.parse(`${draft.date}T00:00:00Z`) - Date.parse(`${previousEntry.date}T00:00:00Z`)) / (1000 * 60 * 60 * 24)) : 0;
   const formattedDate = draft.date ? dateLabel(draft.date) : "Select date";
   const isToday = draft.date === localToday();
   const hasCarryForward = entries.some((item) => item.date <= localToday());
+  const visibleMarketAssets = getVisibleMarketAssets(entries, equityProfile, draft);
   const balanceSubtotal = balanceFields.reduce((total, field) => total + field.value, 0);
-  const marketSubtotal = ASSET_KEYS.reduce((total, asset) => total + draft.market_assets[asset].current, 0);
+  const marketSubtotal = totals.marketValue;
   const saveDraft = () => {
     onSave({ ...draft, id: draft.date });
     onClose();
@@ -241,31 +255,33 @@ export function DataEntryModal({ open, entry, initialDate, masked, entries, onCl
                 {formatSigned(snapshotChange, masked)} since {previousEntry ? dateLabel(previousEntry.date) : "previous snapshot"}
               </span>
             )}
-            {capitalChange !== null && unrealizedChange !== null ? <span className="snapshot-movement-summary">Hard capital {formatSigned(capitalChange, masked)} · unrealized gain {formatSigned(unrealizedChange, masked)}</span> : null}
+            {capitalChange !== null && unrealizedChange !== null ? (
+              <span className="snapshot-movement-summary">
+                {capitalChange >= 0 ? `You added ${formatCompactCurrency(capitalChange, masked)}` : `You drew ${formatCompactCurrency(Math.abs(capitalChange), masked)}`} · markets {formatSigned(unrealizedChange, masked)}
+              </span>
+            ) : null}
           </section>
 
           <div className="snapshot-date-panel">
             <div className="snapshot-date-control-wrap">
-            <button type="button" className="snapshot-date-control" onClick={() => {
-              const input = dateInputRef.current;
-              if (!input) return;
-              try {
-                if (typeof input.showPicker === "function") input.showPicker();
-                else { input.focus(); input.click(); }
-              } catch {
-                input.focus();
-                input.click();
-              }
-            }} aria-label={`Change snapshot date, currently ${formattedDate}`}>
-              <span>{!entry && isToday ? `Today, ${formattedDate}` : formattedDate}</span>
-              <span className="snapshot-date-chevron" aria-hidden="true">⌄</span>
-            </button>
-            <input ref={dateInputRef} id="snapshot-date" className="snapshot-date-input" type="date" value={draft.date} aria-label="Snapshot date" tabIndex={-1} onClick={(event) => {
-              const input = event.currentTarget;
-              try { if (typeof input.showPicker === "function") input.showPicker(); } catch { /* Native click remains the fallback. */ }
-            }} onChange={(event) => handleBase("date", event.target.value)} />
+              <button
+                ref={dateBtnRef}
+                type="button"
+                className="snapshot-date-control"
+                onClick={() => setDatePickerOpen(true)}
+                aria-label={`Change snapshot date, currently ${formattedDate}`}
+              >
+                <span>{!entry && isToday ? `Today, ${formattedDate}` : formattedDate}</span>
+                <span className="snapshot-date-chevron" aria-hidden="true">⌄</span>
+              </button>
             </div>
           </div>
+
+          {!entry && daysSinceLast >= 28 ? (
+            <aside className="snapshot-overdue-banner">
+              {daysSinceLast} days since your last snapshot. October slipped by. Welcome back.
+            </aside>
+          ) : null}
 
           <section className="snapshot-editor-section" aria-labelledby="snapshot-balances-heading">
             <div className="snapshot-editor-section-heading">
@@ -288,22 +304,23 @@ export function DataEntryModal({ open, entry, initialDate, masked, entries, onCl
               <strong>{formatCurrency(marketSubtotal, masked)}</strong>
             </div>
             <div className="snapshot-investment-list snapshot-form-surface">
-              {ASSET_KEYS.map((asset) => {
-                const invested = draft.market_assets[asset].invested ?? 0;
-                const current = draft.market_assets[asset].current ?? 0;
+              {visibleMarketAssets.map((meta) => {
+                const asset = meta.key;
+                const invested = draft.marketAssets?.[asset]?.invested ?? 0;
+                const current = draft.marketAssets?.[asset]?.current ?? 0;
                 const gain = current - invested;
                 const hasValues = invested !== 0 || current !== 0;
                 const percent = invested > 0 ? ` (${formatSignedPercent(gain / invested, false)})` : "";
                 return (
                   <article className="snapshot-investment-row" key={asset}>
                     <div className="snapshot-investment-main">
-                      <h4><i className={`snapshot-asset-dot is-${asset}`} />{ASSET_LABELS[asset]}</h4>
-                      {amountInput(`${ASSET_LABELS[asset]} current value`, `snapshot-${asset}-current`, draft.market_assets[asset].current, `market_assets.${asset}.current`, "snapshot-current-value")}
+                      <h4><i className="snapshot-asset-dot" style={{ backgroundColor: assetPalette[asset] }} />{meta.label}</h4>
+                      {amountInput(`${meta.label} current value`, `snapshot-${asset}-current`, current, `marketAssets.${asset}.current`, "snapshot-current-value")}
                     </div>
                     <div className="snapshot-investment-meta">
                       <label className="snapshot-invested-editable" htmlFor={`snapshot-${asset}-invested`}>
                         <span>Invested</span>
-                        {amountInput(`${ASSET_LABELS[asset]} invested`, `snapshot-${asset}-invested`, draft.market_assets[asset].invested, `market_assets.${asset}.invested`)}
+                        {amountInput(`${meta.label} invested`, `snapshot-${asset}-invested`, invested, `marketAssets.${asset}.invested`)}
                       </label>
                       <p className={`snapshot-investment-performance${gain < 0 ? " is-negative" : ""}${hasValues ? "" : " is-neutral"}`}>
                         {hasValues ? masked ? "₹ ••••" : <>{formatSigned(gain, false)}{percent}</> : "—"}
@@ -336,22 +353,66 @@ export function DataEntryModal({ open, entry, initialDate, masked, entries, onCl
               onClick={() => setNoteOpen((value) => !value)}
             >
               <span aria-hidden="true">{noteOpen ? "−" : "+"}</span>
-              <span id="snapshot-notes-heading">{draft.expenses_note ? "Edit note" : "Add a note"}</span>
-              {!noteOpen ? <span className="snapshot-note-hint">Shows as a marker on your charts</span> : null}
+              <span id="snapshot-notes-heading">{draft.expensesNote ? "Note" : "Add a note"}</span>
+              <span className="snapshot-note-hint">
+                {draft.expensesNote ? draft.expensesNote : "Shows as a marker on your charts"}
+              </span>
             </button>
             {noteOpen && (
               <div id="snapshot-note-content" className="snapshot-note-content field entry-field">
                 <label htmlFor="snapshot-note" className="sr-only">Snapshot note</label>
-                <textarea id="snapshot-note" value={draft.expenses_note} onChange={(event) => handleBase("expenses_note", event.target.value)} rows={2} placeholder="Add context for a major expense or portfolio change" />
+                <textarea id="snapshot-note" value={draft.expensesNote} onChange={(event) => handleBase("expensesNote", event.target.value)} rows={2} placeholder="Add context for a major expense or portfolio change" />
                 <span className="snapshot-note-helper">Shows as a marker on your charts.</span>
               </div>
             )}
           </section>
+
+          {entry && onDelete ? (
+            <button
+              type="button"
+              className="snapshot-delete-trigger"
+              onClick={() => setDeleteConfirmOpen(true)}
+            >
+              <span>Delete snapshot</span>
+              <span aria-hidden="true">›</span>
+            </button>
+          ) : null}
+
           <p className="snapshot-carry-forward">
             {entry ? "Update the values recorded for this date." : hasCarryForward ? "Values are carried over from your last snapshot. Change only what moved." : "Enter your balances and investment values for this date."}
           </p>
         </div>
       </section>
+
+      {/* Date Picker Modal */}
+      <DatePickerModal
+        open={datePickerOpen}
+        value={draft.date}
+        anchorEl={dateBtnRef.current}
+        onSelect={(selectedDate) => {
+          handleBase("date", selectedDate);
+          setDatePickerOpen(false);
+        }}
+        onClose={() => setDatePickerOpen(false)}
+      />
+
+      {/* Delete Snapshot Confirmation Alert (Page 15) */}
+      <AlertModal
+        open={deleteConfirmOpen}
+        title={`Delete the ${formatDateLabel(draft.date)} snapshot?`}
+        description={`${formatCurrency(netWorth, masked)}${draft.expensesNote ? ` and its note “${draft.expensesNote}”` : ""} will be removed, and charts will recalculate.`}
+        actionLabel="Delete snapshot"
+        cancelLabel="Cancel"
+        variant="danger"
+        onCancel={() => setDeleteConfirmOpen(false)}
+        onAction={() => {
+          setDeleteConfirmOpen(false);
+          if (entry && onDelete) {
+            onDelete(entry.id || entry.date);
+          }
+          onClose();
+        }}
+      />
     </div>
   );
 }

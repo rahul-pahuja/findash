@@ -14,7 +14,49 @@ export interface Dataset {
   expenseHistory: EffectiveDatedAmount[];
   goals: Goal[];
   settings: UserSettings;
+  equityProfile?: EquityProfile;
   preferences?: DatasetPreferences;
+}
+
+export type RsuVestCadence = "monthly" | "quarterly" | "annual";
+export type EmploymentType = "salaried" | "self";
+
+export interface EsppPlan {
+  enabled: boolean;
+  percentOfBase: number;
+  discountPercent: number;
+  offeringPeriodMonths: number;
+  startDate?: string;
+}
+
+export interface CompanyRecord {
+  id: string;
+  name: string;
+  startDate: string;
+  endDate?: string;
+  annualBaseSalary?: number;
+  annualBonus?: number;
+  hasRsu?: boolean;
+  hasEspp?: boolean;
+  espp?: EsppPlan;
+}
+
+export interface RsuGrant {
+  id: string;
+  label: string;
+  company?: string;
+  grantDate: string;
+  totalValue: number;
+  cliffMonths: number;
+  cliffPercent: number;
+  vestCadence: RsuVestCadence;
+  totalMonths: number;
+}
+
+export interface EquityProfile {
+  employmentType?: EmploymentType;
+  companies?: CompanyRecord[];
+  rsuGrants?: RsuGrant[];
 }
 
 export interface DatasetPreferences {
@@ -37,6 +79,11 @@ export interface UserSettings {
   expectedMarketReturn: number | null;
   showZeroReturnScenario: boolean;
   emergencyFundTargetMonths: number;
+  includeUpcomingEquity?: boolean;
+  rsuTaxPercent?: number;
+  esppTaxPercent?: number;
+  rsuAnnualReturn?: number;
+  esppAnnualReturn?: number;
 }
 
 export interface EffectiveDatedAmount {
@@ -64,17 +111,17 @@ export interface OneOff {
 export interface Meta {
   currency: string;
   created: string;
-  last_updated: string;
+  lastUpdated: string;
 }
 
 export interface Entry {
   id: string;
   date: string;
   liquid: { bank: number; sodexo: number };
-  hard_assets: { stocks_wallet: number; fd: number };
-  market_assets: Record<string, MarketAsset>;
+  hardAssets: { stocksWallet: number; fd: number };
+  marketAssets: Record<string, MarketAsset>;
   oneOffs: OneOff[];
-  expenses_note: string;
+  expensesNote: string;
 }
 
 export interface MarketAsset {
@@ -88,6 +135,7 @@ export interface DerivedMetric {
   unrealizedGain: number;
   liquidBuffer: number;
   marketExposure: number;
+  employerEquityExposure: number;
   netWorthAddition: number | null;
   allocationByAsset: Record<string, number>;
   monthLabel: string;
@@ -100,6 +148,7 @@ export interface SummaryMetric {
   latestNetWorth: number;
   latestHardCapital: number;
   latestLiquidBuffer: number;
+  latestEmployerEquityExposure: number;
   allocationByAsset: Record<string, number>;
   totalUnrealized: number;
 }
