@@ -8,7 +8,7 @@ import { computeXirr } from "./xirr.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const exampleRaw = JSON.parse(
-  fs.readFileSync(path.resolve(__dirname, "../../../data.example.json"), "utf8")
+  fs.readFileSync(path.resolve(__dirname, "../../data.example.json"), "utf8")
 );
 
 test("computeXirr produces market portfolio and per-asset results for example dataset", () => {

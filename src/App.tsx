@@ -373,7 +373,7 @@ export default function App() {
   async function handleExploreDemo() {
     setDemoLoading(true);
     try {
-      const module = await import("../../data.example.json");
+      const module = await import("../data.example.json");
       const demo = normalizeDataset(module.default ?? module);
       await applyWorkspace(demo, {
         isDemo: true,

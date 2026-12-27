@@ -15,22 +15,11 @@
 *~
 *.sublime-workspace
 
-# Go build output, caches, and coverage
-/.gocache/
-/findash-app
-/findash-app-*
-*.test
-*.out
-*.prof
-*.cover
-/coverage.out
-/coverage.html
-
-# Frontend dependencies and generated output
+# Dependencies and generated output
 node_modules/
-/frontend/dist/
-/frontend/.vite/
-/frontend/coverage/
+/dist/
+/.vite/
+/coverage/
 *.tsbuildinfo
 npm-debug.log*
 yarn-debug.log*
@@ -61,6 +50,7 @@ pnpm-debug.log*
 /*.md
 !/README.md
 /*.html
+!/index.html
 
 # Local databases
 *.db
