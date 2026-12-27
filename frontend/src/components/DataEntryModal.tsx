@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import type { Entry } from "../lib/types";
-import { ASSET_KEYS, ASSET_LABELS } from "../utils/config";
+import type { Entry, EquityProfile } from "../lib/types";
+import { ASSET_KEYS, getAssetPalette, getVisibleMarketAssets } from "../utils/config";
 import { formatCompactCurrency, formatCurrency, formatDateLabel, formatSigned, formatSignedPercent } from "../utils/format";
+import { getSnapshotTotals } from "../utils/insights";
 import { FormInput, SegmentedControl } from "./FormControls";
 import { DatePickerModal } from "./DatePickerModal";
 import { AlertModal } from "./AlertModal";
@@ -11,6 +12,8 @@ interface Props {
   entry: Entry | null;
   initialDate?: string;
   masked: boolean;
+  themeMode?: "light" | "dark";
+  equityProfile?: EquityProfile;
   entries: Entry[];
   onClose: () => void;
   onSave: (entry: Entry) => void;
@@ -30,12 +33,7 @@ const emptyEntry = (): Entry => ({
   date: localToday(),
   liquid: { bank: 0, sodexo: 0 },
   hardAssets: { stocksWallet: 0, fd: 0 },
-  marketAssets: {
-    mutualFunds: { invested: 0, current: 0 },
-    nps: { invested: 0, current: 0 },
-    stockMarket: { invested: 0, current: 0 },
-    crypto: { invested: 0, current: 0 }
-  },
+  marketAssets: Object.fromEntries(ASSET_KEYS.map((key) => [key, { invested: 0, current: 0 }])),
   oneOffs: [],
   expensesNote: ""
 });
@@ -45,29 +43,29 @@ function draftFromLatest(entries: Entry[], initialDate?: string) {
   const eligible = entries.filter((item) => item.date <= targetDate).sort((a, b) => a.date.localeCompare(b.date));
   const latest = eligible[eligible.length - 1];
   if (!latest) return { ...emptyEntry(), date: targetDate, id: targetDate };
+  const cloned = JSON.parse(JSON.stringify(latest)) as Entry;
+  const marketAssets: Entry["marketAssets"] = {};
+  for (const key of ASSET_KEYS) {
+    marketAssets[key] = {
+      invested: cloned.marketAssets?.[key]?.invested ?? 0,
+      current: cloned.marketAssets?.[key]?.current ?? 0
+    };
+  }
   return {
-    ...(JSON.parse(JSON.stringify(latest)) as Entry),
+    ...cloned,
     id: "",
     date: targetDate,
+    marketAssets,
+    oneOffs: [],
     expensesNote: ""
   };
-}
-
-function netWorthFor(entry: Entry) {
-  const balances = (entry.liquid?.bank ?? 0) + (entry.liquid?.sodexo ?? 0) + (entry.hardAssets?.stocksWallet ?? 0) + (entry.hardAssets?.fd ?? 0);
-  return balances + ASSET_KEYS.reduce((sum, asset) => sum + (entry.marketAssets?.[asset]?.current ?? 0), 0);
-}
-
-function hardCapitalFor(entry: Entry) {
-  const balances = (entry.liquid?.bank ?? 0) + (entry.liquid?.sodexo ?? 0) + (entry.hardAssets?.stocksWallet ?? 0) + (entry.hardAssets?.fd ?? 0);
-  return balances + ASSET_KEYS.reduce((sum, asset) => sum + (entry.marketAssets?.[asset]?.invested ?? 0), 0);
 }
 
 function dateLabel(date: string) {
   return formatDateLabel(date);
 }
 
-export function DataEntryModal({ open, entry, initialDate, masked, entries, onClose, onSave, onDelete }: Props) {
+export function DataEntryModal({ open, entry, initialDate, masked, themeMode = "light", equityProfile, entries, onClose, onSave, onDelete }: Props) {
   const [draft, setDraft] = useState<Entry>(emptyEntry());
   const [noteOpen, setNoteOpen] = useState(false);
   const [editingAmounts, setEditingAmounts] = useState<Record<string, string>>({});
@@ -82,9 +80,14 @@ export function DataEntryModal({ open, entry, initialDate, masked, entries, onCl
   const initialDraftRef = useRef<string>("");
   const dirtyRef = useRef(false);
   const cancelRef = useRef<() => void>(() => {});
+  const assetPalette = getAssetPalette(themeMode);
 
   useEffect(() => {
-    const nextDraft = entry ?? draftFromLatest(entries, initialDate);
+    const nextDraft = entry ? JSON.parse(JSON.stringify(entry)) as Entry : draftFromLatest(entries, initialDate);
+    if (!nextDraft.marketAssets) nextDraft.marketAssets = {};
+    for (const key of ASSET_KEYS) {
+      if (!nextDraft.marketAssets[key]) nextDraft.marketAssets[key] = { invested: 0, current: 0 };
+    }
     setDraft(nextDraft);
     initialDraftRef.current = JSON.stringify(nextDraft);
     dirtyRef.current = false;
@@ -143,7 +146,9 @@ export function DataEntryModal({ open, entry, initialDate, masked, entries, onCl
       const chunks = path.split(".");
       let target = next as unknown as Record<string, unknown>;
       while (chunks.length > 1) {
-        target = target[chunks.shift()!] as Record<string, unknown>;
+        const key = chunks.shift()!;
+        if (!target[key] || typeof target[key] !== "object") target[key] = {};
+        target = target[key] as Record<string, unknown>;
       }
       target[chunks[0]] = numberValue;
       return next;
@@ -186,19 +191,22 @@ export function DataEntryModal({ open, entry, initialDate, masked, entries, onCl
     { label: "Fixed deposit", id: "snapshot-fd", value: draft.hardAssets?.fd ?? 0, path: "hardAssets.fd" }
   ];
 
-  const netWorth = netWorthFor(draft);
+  const totals = getSnapshotTotals(draft);
+  const netWorth = totals.netWorth;
   const previousEntry = entries
     .filter((candidate) => candidate.id !== entry?.id && candidate.date < draft.date)
     .sort((a, b) => b.date.localeCompare(a.date))[0];
-  const snapshotChange = previousEntry ? netWorth - netWorthFor(previousEntry) : null;
-  const capitalChange = previousEntry ? hardCapitalFor(draft) - hardCapitalFor(previousEntry) : null;
+  const previousTotals = previousEntry ? getSnapshotTotals(previousEntry) : null;
+  const snapshotChange = previousTotals ? netWorth - previousTotals.netWorth : null;
+  const capitalChange = previousTotals ? totals.hardCapital - previousTotals.hardCapital : null;
   const unrealizedChange = snapshotChange !== null && capitalChange !== null ? snapshotChange - capitalChange : null;
   const daysSinceLast = previousEntry ? Math.round((Date.parse(`${draft.date}T00:00:00Z`) - Date.parse(`${previousEntry.date}T00:00:00Z`)) / (1000 * 60 * 60 * 24)) : 0;
   const formattedDate = draft.date ? dateLabel(draft.date) : "Select date";
   const isToday = draft.date === localToday();
   const hasCarryForward = entries.some((item) => item.date <= localToday());
+  const visibleMarketAssets = getVisibleMarketAssets(entries, equityProfile, draft);
   const balanceSubtotal = balanceFields.reduce((total, field) => total + field.value, 0);
-  const marketSubtotal = ASSET_KEYS.reduce((total, asset) => total + (draft.marketAssets?.[asset]?.current ?? 0), 0);
+  const marketSubtotal = totals.marketValue;
   const saveDraft = () => {
     onSave({ ...draft, id: draft.date });
     onClose();
@@ -296,7 +304,8 @@ export function DataEntryModal({ open, entry, initialDate, masked, entries, onCl
               <strong>{formatCurrency(marketSubtotal, masked)}</strong>
             </div>
             <div className="snapshot-investment-list snapshot-form-surface">
-              {ASSET_KEYS.map((asset) => {
+              {visibleMarketAssets.map((meta) => {
+                const asset = meta.key;
                 const invested = draft.marketAssets?.[asset]?.invested ?? 0;
                 const current = draft.marketAssets?.[asset]?.current ?? 0;
                 const gain = current - invested;
@@ -305,13 +314,13 @@ export function DataEntryModal({ open, entry, initialDate, masked, entries, onCl
                 return (
                   <article className="snapshot-investment-row" key={asset}>
                     <div className="snapshot-investment-main">
-                      <h4><i className={`snapshot-asset-dot is-${asset}`} />{ASSET_LABELS[asset]}</h4>
-                      {amountInput(`${ASSET_LABELS[asset]} current value`, `snapshot-${asset}-current`, draft.marketAssets?.[asset]?.current ?? 0, `marketAssets.${asset}.current`, "snapshot-current-value")}
+                      <h4><i className="snapshot-asset-dot" style={{ backgroundColor: assetPalette[asset] }} />{meta.label}</h4>
+                      {amountInput(`${meta.label} current value`, `snapshot-${asset}-current`, current, `marketAssets.${asset}.current`, "snapshot-current-value")}
                     </div>
                     <div className="snapshot-investment-meta">
                       <label className="snapshot-invested-editable" htmlFor={`snapshot-${asset}-invested`}>
                         <span>Invested</span>
-                        {amountInput(`${ASSET_LABELS[asset]} invested`, `snapshot-${asset}-invested`, draft.marketAssets?.[asset]?.invested ?? 0, `marketAssets.${asset}.invested`)}
+                        {amountInput(`${meta.label} invested`, `snapshot-${asset}-invested`, invested, `marketAssets.${asset}.invested`)}
                       </label>
                       <p className={`snapshot-investment-performance${gain < 0 ? " is-negative" : ""}${hasValues ? "" : " is-neutral"}`}>
                         {hasValues ? masked ? "₹ ••••" : <>{formatSigned(gain, false)}{percent}</> : "—"}

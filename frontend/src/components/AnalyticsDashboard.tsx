@@ -7,8 +7,8 @@ import { analyticsPeriodLabel } from "../utils/router";
 import { InfoTooltip } from "./InfoTooltip";
 import { CompactCurrency } from "./CompactCurrency";
 import { SegmentedControl } from "./FormControls";
-import { ASSET_KEYS, ASSET_LABELS, getAssetPalette, getLiquidityPalette } from "../utils/config";
-import { formatChartMonth, formatCompactCurrency, formatCurrency, formatDateLabel, formatSigned, formatSignedPercent, getNiceAxisBounds } from "../utils/format";
+import { ASSET_LABELS, getAssetPalette, getLiquidityPalette, getVisibleMarketAssets } from "../utils/config";
+import { formatChartMonth, formatCompactCurrency, formatCurrency, formatDateLabel, formatPercent, formatSigned, formatSignedPercent, getNiceAxisBounds } from "../utils/format";
 import { getSnapshotTotals, selectPeriod } from "../utils/insights";
 
 ChartJS.register(...registerables);
@@ -33,6 +33,8 @@ export function AnalyticsDashboard({ response, returns, returnsLoading, masked, 
   const assetColors = getAssetPalette(themeMode);
   const liquidityColors = getLiquidityPalette(themeMode);
   const allEntries = dataset ? [...dataset.entries].sort((a, b) => a.date.localeCompare(b.date)) : [];
+  const visibleAssets = getVisibleMarketAssets(allEntries, dataset?.equityProfile);
+  const visibleAssetKeys = visibleAssets.map((asset) => asset.key);
   const period = selectPeriod(allEntries, selectedPeriod);
   const entries = period.entries;
   const anchor = period.anchor;
@@ -240,11 +242,16 @@ export function AnalyticsDashboard({ response, returns, returnsLoading, masked, 
       <section className="ruled-panel performance-panel" aria-labelledby="returns-heading">
           <div className="performance-heading">
           <div className="section-heading"><div><h2 id="returns-heading">Investment performance</h2><p>Annualized return, weighted by when contributions were recorded.</p></div></div>
-          <div className="portfolio-xirr"><span>Market return <InfoTooltip text="Annualized, money-weighted XIRR for the selected period." /></span><strong className={returns?.marketPortfolio.value !== null && (returns?.marketPortfolio.value ?? 0) < 0 ? "is-negative" : ""}>{returnsLoading ? "…" : formatReturn(returns?.marketPortfolio.value ?? null, masked)}</strong><small>a year</small></div>
+          <div className="performance-stats">
+            {latestTotals && latestTotals.employerEquityValue > 0 ? (
+              <div className="portfolio-xirr employer-equity-stat"><span>Employer equity <InfoTooltip text="Combined RSU + ESPP share value as a percentage of net worth." /></span><strong>{formatPercent(latestTotals.employerEquityExposure, masked)}</strong><small>{formatCompactCurrency(latestTotals.employerEquityValue, masked)} · RSU + ESPP</small></div>
+            ) : null}
+            <div className="portfolio-xirr"><span>Market return <InfoTooltip text="Annualized, money-weighted XIRR for the selected period." /></span><strong className={returns?.marketPortfolio.value !== null && (returns?.marketPortfolio.value ?? 0) < 0 ? "is-negative" : ""}>{returnsLoading ? "…" : formatReturn(returns?.marketPortfolio.value ?? null, masked)}</strong><small>a year</small></div>
+          </div>
         </div>
         {returnsLoading ? <p className="panel-empty">Calculating returns…</p> : returns ? (
           <div className="return-rows">
-            {ASSET_KEYS.map((asset) => {
+            {visibleAssetKeys.map((asset) => {
               const result = returns.perAsset.perAsset[asset];
               if (!result) return null;
               const value = result.value;
@@ -264,8 +271,8 @@ export function AnalyticsDashboard({ response, returns, returnsLoading, masked, 
 
       <section className="ruled-panel asset-trends-panel" aria-labelledby="asset-trends-heading">
         <div className="section-heading"><div><h2 id="asset-trends-heading">Unrealized gain / loss by asset</h2><p>Current value minus invested principal at each snapshot.</p></div></div>
-        {entries.length > 0 ? <div className="asset-trend-grid">{ASSET_KEYS.map((asset) => <AssetTrend key={asset} asset={asset} entries={entries} masked={masked} tone={assetColors[asset]} chartLabel={chartLabel} chartGrid={chartGrid} />)}</div> : <p className="panel-empty">No snapshots in this period.</p>}
-        {entries.length > 0 ? <details className="trend-data-details"><summary><span>View exact values</span><i aria-hidden="true" /></summary><div className="trend-table-scroll"><table className="trend-table"><thead><tr><th>Snapshot</th>{ASSET_KEYS.map((asset) => <th key={asset}>{ASSET_LABELS[asset]}</th>)}</tr></thead><tbody>{[...entries].reverse().map((entry) => <tr key={entry.id}><th>{fullDate(entry.date)}</th>{ASSET_KEYS.map((asset) => { const value = (entry.marketAssets?.[asset]?.current ?? 0) - (entry.marketAssets?.[asset]?.invested ?? 0); const tone = masked ? "" : value > 0 ? "is-positive" : value < 0 ? "is-negative" : "trend-value-neutral"; return <td key={asset} className={tone}>{formatSigned(value, masked)}</td>; })}</tr>)}</tbody></table></div></details> : null}
+        {entries.length > 0 ? <div className={`asset-trend-grid${visibleAssetKeys.length > 4 ? " is-extended" : ""}`}>{visibleAssetKeys.map((asset) => <AssetTrend key={asset} asset={asset} entries={entries} masked={masked} tone={assetColors[asset]} chartLabel={chartLabel} chartGrid={chartGrid} />)}</div> : <p className="panel-empty">No snapshots in this period.</p>}
+        {entries.length > 0 ? <details className="trend-data-details"><summary><span>View exact values</span><i aria-hidden="true" /></summary><div className="trend-table-scroll"><table className="trend-table"><thead><tr><th>Snapshot</th>{visibleAssetKeys.map((asset) => <th key={asset}>{ASSET_LABELS[asset]}</th>)}</tr></thead><tbody>{[...entries].reverse().map((entry) => <tr key={entry.id}><th>{fullDate(entry.date)}</th>{visibleAssetKeys.map((asset) => { const value = (entry.marketAssets?.[asset]?.current ?? 0) - (entry.marketAssets?.[asset]?.invested ?? 0); const tone = masked ? "" : value > 0 ? "is-positive" : value < 0 ? "is-negative" : "trend-value-neutral"; return <td key={asset} className={tone}>{formatSigned(value, masked)}</td>; })}</tr>)}</tbody></table></div></details> : null}
       </section>
       </> : null}
     </div>

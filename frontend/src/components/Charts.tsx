@@ -233,6 +233,8 @@ export function Charts({ response, dataset, masked, themeMode, chartRange, onCha
   ].filter((item) => item.value > 0).sort((a, b) => b.value - a.value) : [];
   const allocationTotal = latestTotals?.netWorth ?? 0;
   const largestAllocation = allocationTotal > 0 ? allocationItems[0] : null;
+  const employerEquityValue = latestTotals?.employerEquityValue ?? 0;
+  const employerEquityExposure = latestTotals?.employerEquityExposure ?? 0;
 
   return (
     <section className="dashboard-visual-grid" aria-label="Wealth over time and asset allocation">
@@ -261,6 +263,7 @@ export function Charts({ response, dataset, masked, themeMode, chartRange, onCha
               ))}
             </div>
             {largestAllocation ? <p className="allocation-callout">Largest share: <strong>{largestAllocation.label}</strong> · {formatPercent(largestAllocation.value / allocationTotal, masked)} of current net worth.</p> : null}
+            {employerEquityValue > 0 ? <p className="allocation-callout allocation-employer-equity">Employer equity (RSU + ESPP): <strong>{formatCompactCurrency(employerEquityValue, masked)}</strong> · {formatPercent(employerEquityExposure, masked)} of net worth.</p> : null}
           </>
         ) : <p className="chart-empty">No asset values in this snapshot.</p>}
       </ChartPanel>

@@ -455,6 +455,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 .liquidity-list i.is-zero { border: 1.5px solid currentColor; background: transparent !important; }
 .performance-panel { padding-top: 15px; }
 .performance-heading { display: flex; align-items: end; justify-content: space-between; gap: 24px; padding-bottom: 15px; border-bottom: 1px solid var(--rule); }
+.performance-stats { display: flex; align-items: end; gap: 28px; flex: none; }
+.employer-equity-stat strong { font-size: 32px; }
 .portfolio-xirr { display: grid; justify-items: end; flex: none; }
 .portfolio-xirr span { display: inline-flex; align-items: center; color: var(--ink-muted); font-size: 12px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; }
 .portfolio-xirr strong { color: var(--ink); font-size: 43px; font-weight: 720; letter-spacing: -.035em; line-height: .95; }
@@ -483,6 +485,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 .performance-panel { padding-top: 0; border-top: 0; }
 .asset-trends-panel { padding-top: 15px; }
 .asset-trend-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px; margin-top: 22px; }
+.asset-trend-grid.is-extended { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .asset-trend-card { min-width: 0; padding-top: 11px; border-top: 1px solid var(--rule); }
 .asset-trend-heading { display: grid; grid-template-columns: 9px minmax(0, 1fr); align-items: center; column-gap: 7px; }
 .asset-trend-heading h3 { overflow: hidden; margin: 0; font-size: 12px; font-weight: 620; text-overflow: ellipsis; white-space: nowrap; }
@@ -554,6 +557,44 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 .snapshot-asset-dot.is-stockMarket { background: var(--asset-stocks); }
 .snapshot-asset-dot.is-nps { background: var(--asset-nps); }
 .snapshot-asset-dot.is-crypto { background: var(--asset-crypto); }
+.allocation-employer-equity { margin-top: 6px; }
+.equity-preview-hint { margin: -10px 4px 18px; text-align: center; }
+.rsu-grants-modal-body { display: grid; gap: 12px; }
+.rsu-grant-list-btn { width: 100%; border: 0; background: transparent; text-align: left; cursor: pointer; }
+.rsu-grant-list-meta { display: grid; justify-items: end; gap: 2px; flex: none; }
+.rsu-grant-list-meta strong { color: var(--ink); font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.rsu-grant-list-meta small { color: var(--ink-muted); font-size: 11px; }
+.plan-equity-section { margin-top: 26px; }
+.plan-equity-section .section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.plan-equity-grid { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.plan-equity-comparison { margin: 12px 0 0; color: var(--ink-muted); font-size: 13px; }
+.plan-equity-comparison strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+.plan-vest-details { margin-top: 14px; }
+.plan-vest-table tr.is-past-vest { opacity: .65; }
+.settings-equity-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+.settings-equity-tag { display: inline-flex; padding: 2px 8px; border-radius: 999px; background: var(--muted-surface); color: var(--ink-muted); font-size: 10px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+.settings-equity-tag.is-current { background: color-mix(in srgb, var(--action) 12%, transparent); color: var(--action); }
+.company-group-block { display: grid; gap: 6px; margin-bottom: 16px; }
+.company-group-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 2px; }
+.company-group-header span { color: var(--ink-muted); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.company-group-add { border: 0; background: transparent; color: var(--action); font-size: 12.5px; font-weight: 620; cursor: pointer; padding: 2px 0; }
+.company-group-add:hover { text-decoration: underline; }
+.company-group-block .apple-list-group { margin-bottom: 0; }
+.company-empty-btn { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 48px; padding: 10px 14px; border: 1px dashed var(--rule); border-radius: 14px; background: transparent; color: var(--ink-muted); font-size: 13.5px; font-weight: 550; cursor: pointer; transition: border-color .15s ease, color .15s ease; }
+.company-empty-btn:hover { border-color: var(--action); color: var(--action); }
+.equity-section-label { margin: 2px 2px 8px; color: var(--ink-muted); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.equity-chip-group { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.equity-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border: 1px solid var(--rule); border-radius: 999px; background: transparent; color: var(--ink-soft); font-size: 13px; font-weight: 580; cursor: pointer; transition: all .15s ease; }
+.equity-chip:hover { border-color: var(--ink-muted); color: var(--ink); }
+.equity-chip.is-selected { border-color: var(--action); background: color-mix(in srgb, var(--action) 12%, transparent); color: var(--action); font-weight: 650; }
+.settings-inline-error { margin: 0 0 14px; padding: 10px 14px; border-radius: 12px; background: color-mix(in srgb, var(--negative) 12%, transparent); color: var(--negative); font-size: 13px; font-weight: 550; }
+.inline-rsu-section { display: grid; gap: 8px; margin-bottom: 18px; }
+.inline-grant-block { display: grid; gap: 4px; }
+.inline-grant-block .apple-list-group { margin-bottom: 8px; }
+.inline-grant-header { display: flex; align-items: center; justify-content: space-between; padding: 2px 2px 0; color: var(--ink-muted); font-size: 11px; font-weight: 650; }
+.inline-grant-remove { border: 0; background: transparent; color: var(--negative); font-size: 12px; font-weight: 600; cursor: pointer; padding: 0; }
+.company-edit-footer-actions { display: grid; justify-items: center; gap: 6px; margin-top: 8px; }
+.calendar-nav-group { display: inline-flex; align-items: center; gap: 2px; }
 .snapshot-investment-meta { min-height: 27px; }
 .snapshot-invested-editable {
   display: inline-flex;

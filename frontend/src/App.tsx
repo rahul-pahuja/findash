@@ -359,7 +359,7 @@ export default function App() {
           <TableView entries={filteredSnapshots} allEntries={entries} masked={isPrivateMode} sortBy={snapshotSort} sortDirection={snapshotSortDirection} onEdit={editSnapshot} />
         </div> : null}
         {route.page.startsWith("analytics") ? <Suspense fallback={<div className="page-loading">Loading analytics…</div>}><AnalyticsDashboard response={response} returns={xirrData} returnsLoading={xirrLoading} masked={isPrivateMode} themeMode={themeMode} period={period} section={route.page === "analytics-overview" ? "overview" : "investments"} onSectionChange={(section) => navigate(`/analytics/${section}`)} /></Suspense> : null}
-        {route.page === "plan" ? <Suspense fallback={<div className="page-loading">Loading plan…</div>}><PlanPage dataset={dataset} masked={isPrivateMode} overallReturn={currentOverallReturn} overallReturnLoading={routePath === "/plan" && xirrLoading} onChange={(next) => updateDataset(() => next)} onOpenSnapshots={() => navigate("/snapshots")} /></Suspense> : null}
+        {route.page === "plan" ? <Suspense fallback={<div className="page-loading">Loading plan…</div>}><PlanPage dataset={dataset} masked={isPrivateMode} overallReturn={currentOverallReturn} overallReturnLoading={routePath === "/plan" && xirrLoading} onChange={(next) => updateDataset(() => next)} onOpenSnapshots={() => navigate("/snapshots")} onOpenSettings={() => navigate("/settings")} /></Suspense> : null}
         {route.page === "settings" ? <Suspense fallback={<div className="page-loading">Loading settings…</div>}><SettingsPage dataset={dataset} onChange={(next) => updateDataset(() => next)} onSave={() => void handleSave()} onReload={() => void handleLoad()} onImport={() => document.getElementById("system-file-input")?.click()} onExport={exportDataset} statusText={statusText} isDirty={isDirty} fileUpdated={response?.sync?.fileUpdated} privateMode={isPrivateMode} onTogglePrivate={() => setIsPrivateMode((current) => !current)} /></Suspense> : null}
         {route.page === "not-found" ? <div className="page-empty-state"><h2>We couldn't find that page.</h2><button className="primary-action" type="button" onClick={() => navigate("/")}>Go to dashboard</button></div> : null}
       </main>
@@ -386,6 +386,8 @@ export default function App() {
       entry={activeEntry}
       initialDate={entryInitialDate}
       masked={isPrivateMode}
+      themeMode={themeMode}
+      equityProfile={dataset.equityProfile}
       entries={dataset.entries}
       onClose={() => setModalOpen(false)}
       onDelete={(id) => {

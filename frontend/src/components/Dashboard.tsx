@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import type { DataResponse, Entry, RangeKey } from "../lib/types";
-import { ASSET_KEYS } from "../utils/config";
 import { formatCompactCurrency, formatDateLabel, formatLakhsPerMonth, formatSigned } from "../utils/format";
 import { getPeakDrawdown, getRegularCapitalPace, getSnapshotTotals } from "../utils/insights";
 import { estimateMonthYear, goalStatus, pickNextGoal, projectedMonths, requiredMonthlyAmount, type GoalStatus } from "../utils/goalProjection";
@@ -44,7 +43,7 @@ export function Dashboard({ response, masked, themeMode, onOpenHistory, onEdit, 
   const change = priorTotals ? totals.netWorth - priorTotals.netWorth : null;
   const drawdown = getPeakDrawdown(entries);
   const latestDerived = response.derived[latest.id];
-  const marketPortfolio = latestDerived?.marketExposure ?? ASSET_KEYS.reduce((sum, asset) => sum + (latest.marketAssets?.[asset]?.current ?? 0), 0);
+  const marketPortfolio = latestDerived?.marketExposure ?? totals.marketValue;
   const nextGoal = pickNextGoal(response.dataset.goals, totals.netWorth);
   const goalProgress = nextGoal ? Math.min(100, Math.max(0, totals.netWorth / nextGoal.targetAmount * 100)) : 0;
   const capitalPace = getRegularCapitalPace(entries, 6);

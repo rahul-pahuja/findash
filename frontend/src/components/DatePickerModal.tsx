@@ -125,6 +125,14 @@ export function DatePickerModal({ open, value, onSelect, onClose, anchorEl }: Pr
 
   if (!open) return null;
 
+  function goPrevYear() {
+    setViewYear((y) => y - 1);
+  }
+
+  function goNextYear() {
+    setViewYear((y) => y + 1);
+  }
+
   function prevMonth() {
     if (viewMonth === 0) {
       setViewYear((y) => y - 1);
@@ -232,15 +240,25 @@ export function DatePickerModal({ open, value, onSelect, onClose, anchorEl }: Pr
         onClick={(e) => e.stopPropagation()}
       >
         <header className="calendar-header">
-          <button type="button" className="calendar-nav-btn" onClick={prevMonth} aria-label="Previous month">
-            ‹
-          </button>
+          <div className="calendar-nav-group">
+            <button type="button" className="calendar-nav-btn" onClick={goPrevYear} aria-label="Previous year">
+              «
+            </button>
+            <button type="button" className="calendar-nav-btn" onClick={prevMonth} aria-label="Previous month">
+              ‹
+            </button>
+          </div>
           <span className="calendar-title">
             {MONTH_NAMES[viewMonth]} {viewYear}
           </span>
-          <button type="button" className="calendar-nav-btn" onClick={nextMonth} aria-label="Next month">
-            ›
-          </button>
+          <div className="calendar-nav-group">
+            <button type="button" className="calendar-nav-btn" onClick={nextMonth} aria-label="Next month">
+              ›
+            </button>
+            <button type="button" className="calendar-nav-btn" onClick={goNextYear} aria-label="Next year">
+              »
+            </button>
+          </div>
         </header>
 
         <div className="calendar-weekdays">
