@@ -21,6 +21,8 @@ interface Props {
   notifications: NotificationItem[];
   period?: AnalyticsPeriod;
   onPeriodChange?: (period: AnalyticsPeriod) => void;
+  isDemo?: boolean;
+  onClearDemo?: () => void;
 }
 
 const PERIOD_PRESETS: Array<{ key: RangeKey; label: string }> = [
@@ -56,7 +58,23 @@ export function AppHeader(props: Props) {
     };
   }, [notificationsOpen]);
   return <header className="page-toolbar">
-    <div className="page-toolbar-title"><h1>{props.title}</h1><p>{props.subtitle}</p></div>
+    <div className="page-toolbar-title">
+      <div className="page-toolbar-heading-row">
+        <h1>{props.title}</h1>
+        {props.isDemo ? (
+          <div className="demo-badge" role="status">
+            <span className="demo-badge-label"><i aria-hidden="true" />Demo data</span>
+            {props.onClearDemo ? (
+              <>
+                <span className="demo-badge-sep" aria-hidden="true" />
+                <button type="button" onClick={props.onClearDemo}>Start fresh <span aria-hidden="true">→</span></button>
+              </>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+      <p>{props.subtitle}</p>
+    </div>
     <div className="toolbar-actions">
       {props.period && props.onPeriodChange ? <PeriodControl period={props.period} onChange={props.onPeriodChange} /> : null}
       <div className="toolbar-popover-anchor" ref={notificationAnchorRef}>
@@ -74,7 +92,7 @@ export function AppHeader(props: Props) {
           <p className="popover-footnote">The red dot stays until you complete, snooze, or dismiss an item.</p>
         </section> : null}
       </div>
-      <button className="header-add-button" type="button" onClick={props.onAddSnapshot}>Add snapshot <span aria-hidden="true">＋</span></button>
+      <button className="header-add-button" type="button" data-tour="add-snapshot" onClick={props.onAddSnapshot}>Add snapshot <span aria-hidden="true">＋</span></button>
     </div>
   </header>;
 }

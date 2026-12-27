@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import type { CompanyRecord, Dataset, EmploymentType, EquityProfile, LandingPageKey, RsuGrant, RsuVestCadence } from "../lib/types";
-import { computeEsppProjection, getCurrentCompany, sortCompaniesNewestFirst } from "../utils/equitySchedule";
+import type { Career, Dataset, LandingPageKey, RoleRecord, RsuGrant, RsuVestCadence } from "../lib/types";
+import { computeEsppProjection, getCurrentRole, getLatestComp, sortRolesNewestFirst } from "../utils/equitySchedule";
 import { formatCompactCurrency, formatCurrency, formatDateLabel } from "../utils/format";
+import { AlertModal } from "./AlertModal";
 import { DatePickerModal } from "./DatePickerModal";
 import { SegmentedControl, SettingsRow, SwitchControl } from "./FormControls";
 
@@ -13,9 +14,12 @@ interface Props {
   onReload: () => void;
   onImport: () => void;
   onExport: () => void;
+  onReplayTour?: () => void;
+  onClearAll?: () => void;
   statusText: string;
   isDirty: boolean;
   fileUpdated?: string;
+  lastExportedAt?: string;
   privateMode: boolean;
   onTogglePrivate: () => void;
 }
@@ -103,12 +107,6 @@ function emptyCompanyDraft(isCurrent: boolean): CompanyDraft {
   };
 }
 
-function grantMatchesCompany(grant: RsuGrant, companyName: string): boolean {
-  const target = companyName.trim().toLowerCase();
-  if (!target) return false;
-  return (grant.company ?? "").trim().toLowerCase() === target;
-}
-
 const LANDING_PAGES: Array<{ value: LandingPageKey; label: string; desc: string }> = [
   { value: "dashboard", label: "Dashboard", desc: "Overview of wealth, metrics and recent activity." },
   { value: "snapshots", label: "Snapshots", desc: "Complete timeline of all recorded wealth entries." },
@@ -143,14 +141,18 @@ export function SettingsPage({
   onReload,
   onImport,
   onExport,
+  onReplayTour,
+  onClearAll,
   statusText,
   isDirty,
   fileUpdated,
+  lastExportedAt,
   privateMode,
   onTogglePrivate
 }: Props) {
-  const settings = dataset.settings;
+  const settings = dataset.preferences;
   const [activeModal, setActiveModal] = useState<SettingsModal>(null);
+  const [wipeConfirmOpen, setWipeConfirmOpen] = useState(false);
 
   const [nameDraft, setNameDraft] = useState(settings.profileName);
   const [reminderDayDraft, setReminderDayDraft] = useState(settings.reminderDayOfMonth);
@@ -200,20 +202,19 @@ export function SettingsPage({
     };
   }
 
-  const equityProfile = dataset.equityProfile;
-  const employmentType: EmploymentType = equityProfile?.employmentType ?? "salaried";
-  const allCompanies = sortCompaniesNewestFirst(equityProfile?.companies);
+  const career = dataset.career;
+  const allCompanies = sortRolesNewestFirst(career.roles.filter((role) => role.kind === "company"));
   const currentCompanies = allCompanies.filter((company) => !company.endDate);
   const pastCompanies = allCompanies.filter((company) => Boolean(company.endDate));
-  const currentCompany = getCurrentCompany(equityProfile);
+  const currentCompany = getCurrentRole(career);
   const todayIso = new Date().toISOString().slice(0, 10);
 
   function setSetting<K extends keyof typeof settings>(key: K, value: (typeof settings)[K]) {
-    onChange({ ...dataset, settings: { ...settings, [key]: value } });
+    onChange({ ...dataset, preferences: { ...settings, [key]: value } });
   }
 
-  function updateEquityProfile(next: EquityProfile) {
-    onChange({ ...dataset, equityProfile: next });
+  function updateCareer(next: Career) {
+    onChange({ ...dataset, career: next });
   }
 
   function openDatePicker(target: Exclude<DatePickerTarget, null>, el: HTMLElement) {
@@ -246,20 +247,19 @@ export function SettingsPage({
     setCompanyDraft(emptyCompanyDraft(isCurrent));
   }
 
-  function startEditCompany(company: CompanyRecord) {
+  function startEditCompany(company: RoleRecord) {
     setCompanyError(null);
-    const linkedGrants = (equityProfile?.rsuGrants ?? [])
-      .filter((grant) => grantMatchesCompany(grant, company.name))
-      .map((grant) => ({
-        id: grant.id,
-        label: grant.label,
-        grantDate: grant.grantDate,
-        totalValue: String(grant.totalValue),
-        cliffMonths: String(grant.cliffMonths),
-        cliffPercent: String(grant.cliffPercent),
-        vestCadence: grant.vestCadence,
-        totalMonths: String(grant.totalMonths)
-      }));
+    const comp = getLatestComp(company);
+    const linkedGrants = (company.rsuGrants ?? []).map((grant) => ({
+      id: grant.id,
+      label: grant.label,
+      grantDate: grant.grantDate,
+      totalValue: String(grant.totalValue),
+      cliffMonths: String(grant.cliffMonths),
+      cliffPercent: String(grant.cliffPercent),
+      vestCadence: grant.vestCadence,
+      totalMonths: String(grant.totalMonths)
+    }));
     setCompanyDraft({
       id: company.id,
       originalName: company.name,
@@ -267,14 +267,14 @@ export function SettingsPage({
       isCurrent: !company.endDate,
       startDate: company.startDate,
       endDate: company.endDate ?? "",
-      annualBaseSalary: company.annualBaseSalary ? String(company.annualBaseSalary) : "",
-      annualBonus: company.annualBonus ? String(company.annualBonus) : "",
-      hasRsu: Boolean(company.hasRsu || linkedGrants.length > 0),
+      annualBaseSalary: comp.annualBase ? String(comp.annualBase) : "",
+      annualBonus: comp.annualBonus ? String(comp.annualBonus) : "",
+      hasRsu: linkedGrants.length > 0,
       grants: linkedGrants,
-      hasEspp: Boolean(company.hasEspp || company.espp?.enabled),
+      hasEspp: Boolean(company.espp?.enabled || company.espp),
       esppPercentOfBase: String(company.espp?.percentOfBase ?? 10),
       esppDiscountPercent: String(company.espp?.discountPercent ?? 15),
-      esppOfferingPeriodMonths: company.espp?.offeringPeriodMonths ?? 6,
+      esppOfferingPeriodMonths: company.espp?.offeringMonths ?? 6,
       esppStartDate: company.espp?.startDate ?? ""
     });
   }
@@ -396,7 +396,6 @@ export function SettingsPage({
         validatedGrants.push({
           id: g.id,
           label,
-          company: name,
           grantDate: g.grantDate,
           totalValue,
           cliffMonths,
@@ -407,22 +406,42 @@ export function SettingsPage({
       }
     }
 
-    const record: CompanyRecord = {
+    const existingRole = companyDraft.id ? career.roles.find((item) => item.id === companyDraft.id) : undefined;
+    const preservedMonthly = (existingRole?.compensation ?? []).filter((item) => (item.monthlyTakeHome ?? 0) > 0);
+    const compensation = [...preservedMonthly];
+    if (base > 0 || bonus > 0) {
+      const idx = compensation.findIndex((item) => item.from === companyDraft.startDate);
+      if (idx >= 0) {
+        compensation[idx] = {
+          ...compensation[idx],
+          ...(base > 0 ? { annualBase: base } : {}),
+          ...(bonus > 0 ? { annualBonus: bonus } : {})
+        };
+      } else {
+        compensation.push({
+          from: companyDraft.startDate,
+          ...(base > 0 ? { annualBase: base } : {}),
+          ...(bonus > 0 ? { annualBonus: bonus } : {})
+        });
+      }
+    }
+    compensation.sort((a, b) => a.from.localeCompare(b.from));
+
+    const record: RoleRecord = {
       id: companyDraft.id ?? makeId("company"),
       name,
+      kind: "company",
       startDate: companyDraft.startDate,
       ...(effectiveEndDate ? { endDate: effectiveEndDate } : {}),
-      ...(base > 0 ? { annualBaseSalary: base } : {}),
-      ...(bonus > 0 ? { annualBonus: bonus } : {}),
-      ...(companyDraft.hasRsu ? { hasRsu: true } : {}),
-      ...(companyDraft.hasEspp ? { hasEspp: true } : {}),
+      ...(compensation.length > 0 ? { compensation } : {}),
+      ...(companyDraft.hasRsu && validatedGrants.length > 0 ? { rsuGrants: validatedGrants } : {}),
       ...(companyDraft.hasEspp
         ? {
             espp: {
               enabled: true,
               percentOfBase: pct,
               discountPercent: disc,
-              offeringPeriodMonths: Math.max(1, companyDraft.esppOfferingPeriodMonths || 6),
+              offeringMonths: Math.max(1, companyDraft.esppOfferingPeriodMonths || 6),
               ...(companyDraft.esppStartDate && /^\d{4}-\d{2}-\d{2}$/.test(companyDraft.esppStartDate)
                 ? { startDate: companyDraft.esppStartDate }
                 : {})
@@ -431,25 +450,13 @@ export function SettingsPage({
         : {})
     };
 
-    const existingCompanies = equityProfile?.companies ?? [];
-    const nextCompanies = companyDraft.id
-      ? existingCompanies.map((item) => (item.id === companyDraft.id ? record : item))
-      : [...existingCompanies, record];
+    const nextRoles = companyDraft.id
+      ? career.roles.map((item) => (item.id === companyDraft.id ? record : item))
+      : [...career.roles, record];
 
-    const draftGrantIds = new Set(companyDraft.grants.map((g) => g.id));
-    const existingGrants = equityProfile?.rsuGrants ?? [];
-    const otherGrants = existingGrants.filter((grant) => {
-      if (draftGrantIds.has(grant.id)) return false;
-      if (companyDraft.originalName && grantMatchesCompany(grant, companyDraft.originalName)) return false;
-      if (grantMatchesCompany(grant, name)) return false;
-      return true;
-    });
-    const nextGrants = companyDraft.hasRsu ? [...otherGrants, ...validatedGrants] : otherGrants;
-
-    updateEquityProfile({
-      ...(equityProfile ?? {}),
-      companies: nextCompanies,
-      rsuGrants: nextGrants
+    updateCareer({
+      ...career,
+      roles: nextRoles
     });
     setCompanyError(null);
     setCompanyDraft(null);
@@ -457,14 +464,9 @@ export function SettingsPage({
 
   function removeCompany(company: CompanyDraft) {
     if (!company.id) return;
-    const existingCompanies = equityProfile?.companies ?? [];
-    const existingGrants = equityProfile?.rsuGrants ?? [];
-    updateEquityProfile({
-      ...(equityProfile ?? {}),
-      companies: existingCompanies.filter((item) => item.id !== company.id),
-      rsuGrants: existingGrants.filter(
-        (grant) => !grantMatchesCompany(grant, company.originalName || company.name)
-      )
+    updateCareer({
+      ...career,
+      roles: career.roles.filter((item) => item.id !== company.id)
     });
     setCompanyError(null);
     setCompanyDraft(null);
@@ -499,14 +501,15 @@ export function SettingsPage({
         {
           id: "preview",
           name: companyDraft.name || "Company",
+          kind: "company",
           startDate: companyDraft.startDate || todayIso,
           ...(!companyDraft.isCurrent && companyDraft.endDate ? { endDate: companyDraft.endDate } : {}),
-          annualBaseSalary: Number(companyDraft.annualBaseSalary.replace(/,/g, "") || "0"),
+          compensation: [{ from: companyDraft.startDate || todayIso, annualBase: Number(companyDraft.annualBaseSalary.replace(/,/g, "") || "0") }],
           espp: {
             enabled: true,
             percentOfBase: Number(companyDraft.esppPercentOfBase || "0"),
             discountPercent: Number(companyDraft.esppDiscountPercent || "0"),
-            offeringPeriodMonths: companyDraft.esppOfferingPeriodMonths || 6,
+            offeringMonths: companyDraft.esppOfferingPeriodMonths || 6,
             startDate: companyDraft.esppStartDate || undefined
           }
         },
@@ -526,11 +529,10 @@ export function SettingsPage({
     ? companyDraft?.grants[datePickerTarget.index]?.grantDate ?? ""
     : "";
 
-  function renderCompanyRow(company: CompanyRecord) {
-    const cashComp = (company.annualBaseSalary ?? 0) + (company.annualBonus ?? 0);
-    const grantCount = (equityProfile?.rsuGrants ?? []).filter((grant) =>
-      grantMatchesCompany(grant, company.name)
-    ).length;
+  function renderCompanyRow(company: RoleRecord) {
+    const comp = getLatestComp(company);
+    const cashComp = comp.annualBase + comp.annualBonus;
+    const grantCount = company.rsuGrants?.length ?? 0;
     return (
       <button
         key={company.id}
@@ -543,15 +545,15 @@ export function SettingsPage({
           <small className="apple-list-label-sub">
             {formatDateLabel(company.startDate)} – {company.endDate ? formatDateLabel(company.endDate) : "Present"}
           </small>
-          {(company.hasRsu || grantCount > 0 || company.hasEspp || company.espp?.enabled || !company.endDate) ? (
+          {(grantCount > 0 || company.espp?.enabled || !company.endDate) ? (
             <span className="settings-equity-tags">
               {!company.endDate ? <span className="settings-equity-tag is-current">Current</span> : null}
-              {(company.hasRsu || grantCount > 0) ? (
+              {grantCount > 0 ? (
                 <span className="settings-equity-tag">
-                  RSU{grantCount > 0 ? ` · ${grantCount}` : ""}
+                  RSU · {grantCount}
                 </span>
               ) : null}
-              {(company.hasEspp || company.espp?.enabled) ? <span className="settings-equity-tag">ESPP</span> : null}
+              {company.espp?.enabled ? <span className="settings-equity-tag">ESPP</span> : null}
             </span>
           ) : null}
         </div>
@@ -588,24 +590,9 @@ export function SettingsPage({
           <h2 id="settings-career-heading">Career &amp; equity</h2>
           <p>RSU and ESPP appear in snapshots and analytics only when added here or already recorded.</p>
         </div>
-        <SettingsRow label="Employment type">
-          <SegmentedControl<EmploymentType>
-            ariaLabel="Employment type"
-            value={employmentType}
-            onChange={(value) => updateEquityProfile({ ...(equityProfile ?? {}), employmentType: value })}
-            options={[
-              { value: "salaried", label: "Salaried" },
-              { value: "self", label: "Self-employed" }
-            ]}
-          />
-        </SettingsRow>
         <SettingsRow
           label="Companies"
-          description={
-            employmentType === "self"
-              ? "Optional previous employers with base, bonus, RSU grants, and ESPP."
-              : "Current and previous roles with base, bonus, RSU grants, and ESPP."
-          }
+          description="Current and previous roles with base, bonus, RSU grants, and ESPP."
         >
           <button
             className="settings-row-action"
@@ -678,37 +665,66 @@ export function SettingsPage({
 
       <section className="settings-section settings-data-section" aria-labelledby="settings-data-heading">
         <div className="settings-section-heading">
-          <h2 id="settings-data-heading">Data</h2>
-          <p>Your data is stored locally on this device.</p>
+          <h2 id="settings-data-heading">Data &amp; privacy</h2>
+          <p>Stored strictly in this browser&apos;s IndexedDB on this origin. No servers, accounts, or other apps can access it.</p>
         </div>
         <SettingsRow
-          label="Last saved"
-          description={
-            isDirty
-              ? "Unsaved changes are on this device."
-              : statusText === "Offline"
-              ? "The file service is offline; your browser copy is available."
-              : undefined
-          }
+          label="Last auto-saved"
+          description={isDirty ? "Saving changes locally…" : statusText === "Offline" ? "Saved locally in this browser." : undefined}
         >
           <span className="settings-readonly-value">{savedText}</span>
         </SettingsRow>
-        <p className="settings-data-hint">Use data controls to save, reload, import, or export your financial history.</p>
+        <SettingsRow
+          label="Last JSON backup"
+          description="Export regularly so clearing browser data never loses your history."
+        >
+          <span className="settings-readonly-value">
+            {lastExportedAt ? new Date(lastExportedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "Never exported"}
+          </span>
+        </SettingsRow>
+        {onReplayTour ? (
+          <SettingsRow label="Guided tour" description="Walk through navigation, privacy controls, and backups.">
+            <button className="settings-row-action" type="button" onClick={onReplayTour}>
+              <span>Replay tour</span>
+              <span aria-hidden="true">›</span>
+            </button>
+          </SettingsRow>
+        ) : null}
+        <p className="settings-data-hint">Use data controls to save, reload, import, export, or erase your local history.</p>
         <div className="settings-data-actions">
           <button className="primary-action" type="button" onClick={onSave}>
-            Save changes
+            Save now
           </button>
           <button className="quiet-button" type="button" onClick={onReload}>
-            Reload saved data
+            Restore backup
           </button>
           <button className="quiet-button" type="button" onClick={onImport}>
-            Import data
+            Import JSON
           </button>
           <button className="quiet-button" type="button" onClick={onExport}>
-            Export data
+            Export JSON
           </button>
+          {onClearAll ? (
+            <button className="quiet-button settings-danger-btn" type="button" onClick={() => setWipeConfirmOpen(true)}>
+              Delete all data
+            </button>
+          ) : null}
         </div>
       </section>
+
+      <AlertModal
+        open={wipeConfirmOpen}
+        title="Delete all FinDash data from this browser?"
+        description="This permanently erases your workspace, safety backups, and preferences from IndexedDB on this device. Export a JSON backup first if you want to keep a copy."
+        actionLabel="Delete everything"
+        cancelLabel="Cancel"
+        variant="danger"
+        onCancel={() => setWipeConfirmOpen(false)}
+        onAction={() => {
+          setWipeConfirmOpen(false);
+          onClearAll?.();
+        }}
+      />
 
       {activeModal
         ? createPortal(

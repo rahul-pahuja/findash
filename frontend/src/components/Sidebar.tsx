@@ -46,13 +46,13 @@ function NavIcon({ name }: { name: IconName }) {
   }
 }
 
-function RailAction({ label, icon, onClick, className = "", pressed, status, current }: { label: string; icon: IconName; onClick: () => void; className?: string; pressed?: boolean; status?: "saved" | "dirty"; current?: boolean }) {
+function RailAction({ label, icon, onClick, className = "", pressed, status, current, dataTour }: { label: string; icon: IconName; onClick: () => void; className?: string; pressed?: boolean; status?: "saved" | "dirty"; current?: boolean; dataTour?: string }) {
   const [tooltipOpen, setTooltipOpen] = useState(false);
   const timer = useRef<number | undefined>();
   const show = () => { window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setTooltipOpen(true), 150); };
   const hide = () => { window.clearTimeout(timer.current); setTooltipOpen(false); };
   const tooltip = <span className={`rail-tooltip${tooltipOpen ? " is-open" : ""}`} role="tooltip">{label}</span>;
-  return <button className={`rail-action ${className}${status ? ` is-${status}` : ""}${current ? " is-active" : ""}`} type="button" aria-label={label} aria-pressed={pressed} aria-current={current ? "page" : undefined} onClick={onClick} onPointerEnter={show} onPointerLeave={hide} onFocus={show} onBlur={hide} onKeyDown={(event) => { if (event.key === "Escape") hide(); }}>
+  return <button className={`rail-action ${className}${status ? ` is-${status}` : ""}${current ? " is-active" : ""}`} type="button" data-tour={dataTour} aria-label={label} aria-pressed={pressed} aria-current={current ? "page" : undefined} onClick={onClick} onPointerEnter={show} onPointerLeave={hide} onFocus={show} onBlur={hide} onKeyDown={(event) => { if (event.key === "Escape") hide(); }}>
     <span className="rail-action-icon"><NavIcon name={icon} /></span>
     {status ? <span className="rail-save-dot" aria-hidden="true" /> : null}
     {tooltip}
@@ -67,17 +67,27 @@ export function Sidebar({ page, navigate, onAdd, privateMode, onTogglePrivate, t
   return <>
     <aside className="app-sidebar" aria-label="Primary navigation">
       <button className="rail-brand" type="button" aria-label="FinDash dashboard" onClick={() => navigate("/")}><span className="brand-mark"><i /><i /></span></button>
-      <nav className="rail-capsule rail-navigation" aria-label="Pages">
-        {pages.map((item) => <RailAction key={item.path} label={item.label} icon={item.icon} onClick={() => navigate(item.path)} current={active(item.pages)} className="rail-page-action" />)}
+      <nav className="rail-capsule rail-navigation" aria-label="Pages" data-tour="sidebar-nav">
+        {pages.map((item) => (
+          <RailAction
+            key={item.path}
+            label={item.label}
+            icon={item.icon}
+            onClick={() => navigate(item.path)}
+            current={active(item.pages)}
+            className="rail-page-action"
+            dataTour={item.icon === "analytics" ? "nav-analytics" : item.icon === "plan" ? "nav-plan" : undefined}
+          />
+        ))}
       </nav>
-      <nav className="rail-capsule rail-data-actions" aria-label="JSON file controls">
+      <nav className="rail-capsule rail-data-actions" aria-label="JSON file controls" data-tour="data-controls">
         <RailAction label={saveTooltip} icon="save" onClick={onSave} status={isDirty ? "dirty" : undefined} className="rail-save-action" />
         <RailAction label="Reload saved data" icon="reload" onClick={onReload} />
         <RailAction label="Import JSON" icon="import" onClick={onImport} />
         <RailAction label="Export JSON" icon="export" onClick={onExport} />
       </nav>
       <nav className="rail-capsule rail-app-actions" aria-label="App">
-        <RailAction label={privateMode ? "Show amounts" : "Hide amounts"} icon={privateMode ? "show" : "hide"} onClick={onTogglePrivate} pressed={privateMode} />
+        <RailAction label={privateMode ? "Show amounts" : "Hide amounts"} icon={privateMode ? "show" : "hide"} onClick={onTogglePrivate} pressed={privateMode} dataTour="privacy-toggle" />
         <RailAction label={themeMode === "dark" ? "Use light appearance" : "Use dark appearance"} icon={themeMode === "dark" ? "sun" : "moon"} onClick={onToggleTheme} pressed={themeMode === "dark"} />
         <RailAction label="Settings" icon="settings" onClick={() => navigate("/settings")} current={page === "settings"} className="rail-settings-link" />
       </nav>
