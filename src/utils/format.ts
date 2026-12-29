@@ -1,25 +1,100 @@
+export interface CurrencyOption {
+  code: string;
+  symbol: string;
+  name: string;
+}
+
+export const SUPPORTED_CURRENCIES: readonly CurrencyOption[] = [
+  { code: "INR", symbol: "₹", name: "Indian Rupee" },
+  { code: "USD", symbol: "$", name: "US Dollar" },
+  { code: "EUR", symbol: "€", name: "Euro" },
+  { code: "GBP", symbol: "£", name: "British Pound" },
+  { code: "AED", symbol: "AED", name: "UAE Dirham" },
+  { code: "SGD", symbol: "S$", name: "Singapore Dollar" },
+  { code: "CAD", symbol: "CA$", name: "Canadian Dollar" },
+  { code: "AUD", symbol: "A$", name: "Australian Dollar" },
+  { code: "JPY", symbol: "¥", name: "Japanese Yen" },
+  { code: "CHF", symbol: "CHF", name: "Swiss Franc" },
+  { code: "CNY", symbol: "¥", name: "Chinese Yuan" },
+  { code: "HKD", symbol: "HK$", name: "Hong Kong Dollar" },
+  { code: "NZD", symbol: "NZ$", name: "New Zealand Dollar" },
+  { code: "SEK", symbol: "kr", name: "Swedish Krona" },
+  { code: "SAR", symbol: "SAR", name: "Saudi Riyal" },
+  { code: "ZAR", symbol: "R", name: "South African Rand" }
+] as const;
+
+const CURRENCY_MAP = new Map<string, CurrencyOption>(
+  SUPPORTED_CURRENCIES.map((item) => [item.code, item])
+);
+
 let numberLocale: "en-IN" | "en-US" = "en-IN";
 let numberStyle: "indian" | "international" = "indian";
+let activeCurrency = "INR";
 
 export function setNumberFormatPreference(preference: "indian" | "international") {
   numberStyle = preference;
   numberLocale = preference === "indian" ? "en-IN" : "en-US";
 }
 
+export function setCurrencyPreference(currency: string) {
+  const code = currency.trim().toUpperCase();
+  if (/^[A-Z]{3}$/.test(code)) {
+    activeCurrency = code;
+  } else {
+    activeCurrency = "INR";
+  }
+}
+
+export function getCurrencyPreference() {
+  return activeCurrency;
+}
+
+export function getCurrencyOption(currency = activeCurrency): CurrencyOption {
+  const code = (currency || "INR").trim().toUpperCase();
+  return CURRENCY_MAP.get(code) ?? { code, symbol: code, name: code };
+}
+
+export function getCurrencySymbol(currency = activeCurrency): string {
+  const option = CURRENCY_MAP.get((currency || "INR").trim().toUpperCase());
+  if (option) return option.symbol;
+  try {
+    const parts = new Intl.NumberFormat(numberLocale, {
+      style: "currency",
+      currency,
+      currencyDisplay: "narrowSymbol"
+    }).formatToParts(0);
+    return parts.find((part) => part.type === "currency")?.value ?? currency;
+  } catch {
+    return currency || "₹";
+  }
+}
+
+function currencyPrefix(currency = activeCurrency): string {
+  const symbol = getCurrencySymbol(currency);
+  return /^[A-Za-z]{2,}$/.test(symbol) ? `${symbol}\u202f` : symbol;
+}
+
 export function formatCurrency(value: number | null | undefined, masked: boolean) {
   if (value === null || value === undefined) return "N/A";
-  if (masked) return "₹ ••••";
-  const formatter = new Intl.NumberFormat(numberLocale, {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 0
-  });
-  return value < 0 ? `−${formatter.format(Math.abs(value))}` : formatter.format(value);
+  const prefix = currencyPrefix();
+  if (masked) return `${getCurrencySymbol()} ••••`;
+  try {
+    const formatter = new Intl.NumberFormat(numberLocale, {
+      style: "currency",
+      currency: activeCurrency,
+      currencyDisplay: "narrowSymbol",
+      maximumFractionDigits: 0
+    });
+    return value < 0 ? `−${formatter.format(Math.abs(value))}` : formatter.format(value);
+  } catch {
+    const formatted = new Intl.NumberFormat(numberLocale, { maximumFractionDigits: 0 }).format(Math.abs(value));
+    return value < 0 ? `−${prefix}${formatted}` : `${prefix}${formatted}`;
+  }
 }
 
 export function formatSigned(value: number | null | undefined, masked = false) {
   if (value === null || value === undefined) return "N/A";
-  if (masked) return "₹ ••••";
+  if (masked) return `${getCurrencySymbol()} ••••`;
   const sign = value < 0 ? "−" : value > 0 ? "+" : "";
   return `${sign}${formatCurrency(Math.abs(value), false)}`;
 }
@@ -33,18 +108,21 @@ export function formatSignedPercent(value: number | null | undefined, masked: bo
 
 export function getCompactCurrencyParts(value: number | null | undefined, masked: boolean) {
   if (value === null || value === undefined) return "N/A";
-  if (masked) return { amount: "₹", unit: "••••" };
+  const symbol = getCurrencySymbol();
+  if (masked) return { amount: symbol, unit: "••••" };
 
+  const prefix = currencyPrefix();
   const absoluteValue = Math.abs(value);
   const sign = value < 0 ? "−" : "";
   const compactFormat = new Intl.NumberFormat(numberLocale, { maximumFractionDigits: 2 });
   if (numberStyle === "international") {
-    if (absoluteValue >= 1_000_000) return { amount: `${sign}₹${compactFormat.format(absoluteValue / 1_000_000)}`, unit: "M" };
-    if (absoluteValue >= 1_000) return { amount: `${sign}₹${compactFormat.format(absoluteValue / 1_000)}`, unit: "K" };
+    if (absoluteValue >= 1_000_000_000) return { amount: `${sign}${prefix}${compactFormat.format(absoluteValue / 1_000_000_000)}`, unit: "B" };
+    if (absoluteValue >= 1_000_000) return { amount: `${sign}${prefix}${compactFormat.format(absoluteValue / 1_000_000)}`, unit: "M" };
+    if (absoluteValue >= 1_000) return { amount: `${sign}${prefix}${compactFormat.format(absoluteValue / 1_000)}`, unit: "K" };
     return { amount: `${sign}${formatCurrency(absoluteValue, false)}`, unit: null };
   }
-  if (absoluteValue >= 10_000_000) return { amount: `${sign}₹${compactFormat.format(absoluteValue / 10_000_000)}`, unit: "Cr" };
-  if (absoluteValue >= 100_000) return { amount: `${sign}₹${compactFormat.format(absoluteValue / 100_000)}`, unit: "L" };
+  if (absoluteValue >= 10_000_000) return { amount: `${sign}${prefix}${compactFormat.format(absoluteValue / 10_000_000)}`, unit: "Cr" };
+  if (absoluteValue >= 100_000) return { amount: `${sign}${prefix}${compactFormat.format(absoluteValue / 100_000)}`, unit: "L" };
   return { amount: `${sign}${formatCurrency(absoluteValue, false)}`, unit: null };
 }
 
@@ -60,13 +138,30 @@ export function formatPercent(value: number | null | undefined, masked: boolean)
   return `${(value * 100).toFixed(1)}%`;
 }
 
-/** Monthly amount rendered in lakhs to one decimal, e.g. "₹3.7 L". */
+/** Monthly amount rendered in compact unit to one decimal (e.g. "₹3.7 L" or "$372.3 K"). */
 export function formatLakhsPerMonth(value: number | null | undefined, masked = false) {
   if (value === null || value === undefined) return "N/A";
-  if (masked) return "₹ ••••";
+  if (masked) return `${getCurrencySymbol()} ••••`;
   const sign = value < 0 ? "−" : "";
-  const lakhs = Math.round(Math.abs(value) / 100_000 * 10) / 10;
-  return `${sign}₹${lakhs.toFixed(1)}\u202fL`;
+  const prefix = currencyPrefix();
+  const abs = Math.abs(value);
+  if (numberStyle === "international") {
+    if (abs >= 1_000_000_000) {
+      const billions = Math.round((abs / 1_000_000_000) * 10) / 10;
+      return `${sign}${prefix}${billions.toFixed(1)}\u202fB`;
+    }
+    if (abs >= 1_000_000) {
+      const millions = Math.round((abs / 1_000_000) * 10) / 10;
+      return `${sign}${prefix}${millions.toFixed(1)}\u202fM`;
+    }
+    if (abs >= 1_000) {
+      const thousands = Math.round((abs / 1_000) * 10) / 10;
+      return `${sign}${prefix}${thousands.toFixed(1)}\u202fK`;
+    }
+    return `${sign}${formatCurrency(abs, false)}`;
+  }
+  const lakhs = Math.round((abs / 100_000) * 10) / 10;
+  return `${sign}${prefix}${lakhs.toFixed(1)}\u202fL`;
 }
 
 /** Next snapshot due date after the latest snapshot, from the reminder day, e.g. "1 Dec". */

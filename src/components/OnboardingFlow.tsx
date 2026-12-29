@@ -1,7 +1,15 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import type { AppearancePreference, Dataset, NumberFormatPreference, RoleRecord, Snapshot } from "../lib/types";
-import { formatCompactCurrency, formatDateLabel, setNumberFormatPreference } from "../utils/format";
+import {
+  SUPPORTED_CURRENCIES,
+  formatCompactCurrency,
+  formatCurrency,
+  formatDateLabel,
+  getCurrencySymbol,
+  setCurrencyPreference,
+  setNumberFormatPreference
+} from "../utils/format";
 import { getSnapshotTotals } from "../utils/insights";
 import { SCHEMA_VERSION, validateDataset } from "../utils/schema";
 import { DataEntryModal } from "./DataEntryModal";
@@ -15,7 +23,7 @@ interface Props {
   demoLoading?: boolean;
 }
 
-type Step = 0 | 1 | 2 | 3;
+type Step = 0 | 1 | 2 | 3 | 4;
 
 function localToday() {
   const now = new Date();
@@ -25,6 +33,17 @@ function localToday() {
 function num(value: string): number {
   const parsed = Number(value.replace(/,/g, "").trim());
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+}
+
+function formatOrdinal(day: number): string {
+  const mod100 = day % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${day}th`;
+  switch (day % 10) {
+    case 1: return `${day}st`;
+    case 2: return `${day}nd`;
+    case 3: return `${day}rd`;
+    default: return `${day}th`;
+  }
 }
 
 function makeInitialSnapshot(): Snapshot {
@@ -78,24 +97,32 @@ function DesktopOnboardingFlow({ onComplete, onExploreDemo, onImport, demoLoadin
 
   // Step 1: Profile & display
   const [profileName, setProfileName] = useState("");
-  const [numberFormat, setNumberFormat] = useState<NumberFormatPreference>("indian");
   const [appearance, setAppearance] = useState<AppearancePreference>("auto");
   const [hideAmountsByDefault, setHideAmountsByDefault] = useState(false);
   const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">("light");
 
-  // Step 2: Reuses the exact DataEntryModal!
+  // Step 2: Currency & metric system
+  const [currency, setCurrency] = useState("INR");
+  const [numberFormat, setNumberFormat] = useState<NumberFormatPreference>("indian");
+
+  // Step 3: Reuses the exact DataEntryModal!
   const [draftSnapshot, setDraftSnapshot] = useState<Snapshot>(makeInitialSnapshot);
 
-  // Step 3: Cash flow & buffer (salaried only)
+  // Step 4: Cash flow & buffer (salaried only)
   const [monthlyIncome, setMonthlyIncome] = useState("");
   const [monthlyExpenses, setMonthlyExpenses] = useState("");
   const [emergencyFundMonths, setEmergencyFundMonths] = useState(6);
   const [expectedReturnPct, setExpectedReturnPct] = useState("");
 
-  // Step 4: Preferences & tour
+  // Step 5: Preferences & tour
   const [reminderDay, setReminderDay] = useState(1);
+  const [reminderModalOpen, setReminderModalOpen] = useState(false);
+  const [reminderDayDraft, setReminderDayDraft] = useState(1);
   const [autoHideOnBlur, setAutoHideOnBlur] = useState(false);
   const [startTour, setStartTour] = useState(true);
+
+  const canContinueProfile = profileName.trim().length > 0;
+  const canContinueCashFlow = num(monthlyIncome) > 0 && num(monthlyExpenses) > 0;
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
@@ -113,10 +140,24 @@ function DesktopOnboardingFlow({ onComplete, onExploreDemo, onImport, demoLoadin
     setNumberFormatPreference(numberFormat);
   }, [numberFormat]);
 
+  useEffect(() => {
+    setCurrencyPreference(currency);
+  }, [currency]);
+
+  // Keep format helpers synchronized synchronously for live previews and child modals.
+  setNumberFormatPreference(numberFormat);
+  setCurrencyPreference(currency);
+  const currencySymbol = getCurrencySymbol(currency);
+
   function validateCashFlow(): boolean {
-    const exp = monthlyExpenses.trim() === "" ? 0 : Number(monthlyExpenses.replace(/,/g, ""));
-    if (!Number.isFinite(exp) || exp < 0) {
-      setError("Monthly expenses must be zero or a positive amount.");
+    const inc = num(monthlyIncome);
+    const exp = num(monthlyExpenses);
+    if (inc <= 0) {
+      setError("Enter your monthly take-home income to continue.");
+      return false;
+    }
+    if (exp <= 0) {
+      setError("Enter your monthly expenses to continue.");
       return false;
     }
     if (expectedReturnPct.trim() !== "") {
@@ -150,7 +191,7 @@ function DesktopOnboardingFlow({ onComplete, onExploreDemo, onImport, demoLoadin
 
     const dataset: Dataset = {
       schemaVersion: SCHEMA_VERSION,
-      meta: { currency: "INR", created: today, lastUpdated: today },
+      meta: { currency, created: today, lastUpdated: today },
       snapshots: [draftSnapshot],
       career: { status: "salaried", roles },
       plan: {
@@ -332,13 +373,18 @@ function DesktopOnboardingFlow({ onComplete, onExploreDemo, onImport, demoLoadin
                   <button className="apple-sheet-cancel" type="button" onClick={() => setMode("welcome")}>
                     Cancel
                   </button>
-                  <h2 id="ob-sheet-0">Profile · 1 of 4</h2>
-                  <button className="apple-sheet-submit" type="button" onClick={() => setStep(1)}>
+                  <h2 id="ob-sheet-0">Profile · 1 of 5</h2>
+                  <button
+                    className="apple-sheet-submit"
+                    type="button"
+                    disabled={!canContinueProfile}
+                    onClick={() => setStep(1)}
+                  >
                     Next
                   </button>
                 </header>
 
-                <p className="ob-sheet-sub">Pick how amounts look and whether to mask them on open.</p>
+                <p className="ob-sheet-sub">Personalize your greeting, theme, and default privacy mode.</p>
 
                 <div className="apple-list-group">
                   <label className="apple-list-row" htmlFor="ob-name">
@@ -349,35 +395,11 @@ function DesktopOnboardingFlow({ onComplete, onExploreDemo, onImport, demoLoadin
                       type="text"
                       value={profileName}
                       onChange={(e) => setProfileName(e.target.value)}
-                      placeholder="Optional"
+                      placeholder="Your name"
                       autoComplete="given-name"
+                      autoFocus
                     />
                   </label>
-
-                  <div className="apple-list-row ob-sheet-row-stack-sm">
-                    <div className="apple-list-label">
-                      <span>Number format</span>
-                      <small className="apple-list-label-sub">
-                        {numberFormat === "indian" ? "₹12,50,000" : "₹1,250,000"}
-                      </small>
-                    </div>
-                    <div className="apple-segmented-control" role="group" aria-label="Number format">
-                      <button
-                        type="button"
-                        className={`apple-segmented-btn${numberFormat === "indian" ? " is-active" : ""}`}
-                        onClick={() => setNumberFormat("indian")}
-                      >
-                        Indian
-                      </button>
-                      <button
-                        type="button"
-                        className={`apple-segmented-btn${numberFormat === "international" ? " is-active" : ""}`}
-                        onClick={() => setNumberFormat("international")}
-                      >
-                        International
-                      </button>
-                    </div>
-                  </div>
 
                   <div className="apple-list-row ob-sheet-row-stack-sm">
                     <span className="apple-list-label">Appearance</span>
@@ -403,7 +425,110 @@ function DesktopOnboardingFlow({ onComplete, onExploreDemo, onImport, demoLoadin
                   onChange={setHideAmountsByDefault}
                 />
 
-                <button className="apple-modal-footer-save" type="button" onClick={() => setStep(1)} style={{ marginTop: 18 }}>
+                <button
+                  className="apple-modal-footer-save"
+                  type="button"
+                  disabled={!canContinueProfile}
+                  onClick={() => setStep(1)}
+                  style={{ marginTop: 18 }}
+                >
+                  Continue to currency
+                </button>
+              </section>
+            </div>,
+            document.body
+          )
+        : null}
+
+      {/* Step 2: Currency & metric system — native FinDash apple-card-dialog */}
+      {mode === "wizard" && step === 1
+        ? createPortal(
+            <div
+              className="modal-backdrop apple-modal-backdrop"
+              onMouseDown={(e) => {
+                if (e.target === e.currentTarget) setStep(0);
+              }}
+            >
+              <section className="apple-card-dialog" role="dialog" aria-modal="true" aria-labelledby="ob-sheet-currency">
+                <header className="apple-sheet-header">
+                  <button className="apple-sheet-cancel" type="button" onClick={() => setStep(0)}>
+                    Back
+                  </button>
+                  <h2 id="ob-sheet-currency">Currency &amp; units · 2 of 5</h2>
+                  <button className="apple-sheet-submit" type="button" onClick={() => setStep(2)}>
+                    Next
+                  </button>
+                </header>
+
+                <p className="ob-sheet-sub">Used across Snapshots, Goals, Dashboard, and Analytics.</p>
+
+                <div className="apple-list-group">
+                  <label className="apple-list-row" htmlFor="ob-currency">
+                    <div className="apple-list-label">
+                      <span>Currency</span>
+                      <small className="apple-list-label-sub">Major currencies including INR</small>
+                    </div>
+                    <select
+                      id="ob-currency"
+                      className="apple-list-input"
+                      value={currency}
+                      onChange={(e) => setCurrency(e.target.value)}
+                      style={{ cursor: "pointer" }}
+                    >
+                      {SUPPORTED_CURRENCIES.map((item) => (
+                        <option key={item.code} value={item.code}>
+                          {item.code} ({item.symbol}) · {item.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <div className="apple-list-row ob-sheet-row-stack-sm">
+                    <div className="apple-list-label">
+                      <span>Metric system</span>
+                      <small className="apple-list-label-sub">
+                        {numberFormat === "indian"
+                          ? "Lakhs & Crores (L / Cr)"
+                          : "Thousands, Millions & Billions (K / M / B)"}
+                      </small>
+                    </div>
+                    <div className="apple-segmented-control" role="group" aria-label="Metric system">
+                      <button
+                        type="button"
+                        className={`apple-segmented-btn${numberFormat === "indian" ? " is-active" : ""}`}
+                        onClick={() => setNumberFormat("indian")}
+                      >
+                        Lakh / Cr
+                      </button>
+                      <button
+                        type="button"
+                        className={`apple-segmented-btn${numberFormat === "international" ? " is-active" : ""}`}
+                        onClick={() => setNumberFormat("international")}
+                      >
+                        K / M / B
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="ob-summary-card" style={{ marginTop: 14 }}>
+                  <div className="ob-summary-rows">
+                    <div>
+                      <span>Full amount</span>
+                      <b>{formatCurrency(12_500_000, false)}</b>
+                    </div>
+                    <div>
+                      <span>Compact view</span>
+                      <b>{formatCompactCurrency(12_500_000, false)}</b>
+                    </div>
+                    <div>
+                      <span>Smaller amount</span>
+                      <b>{formatCompactCurrency(250_000, false)}</b>
+                    </div>
+                  </div>
+                </div>
+
+                <button className="apple-modal-footer-save" type="button" onClick={() => setStep(2)} style={{ marginTop: 18 }}>
                   Continue to snapshot
                 </button>
               </section>
@@ -412,8 +537,8 @@ function DesktopOnboardingFlow({ onComplete, onExploreDemo, onImport, demoLoadin
           )
         : null}
 
-      {/* Step 2: Reuses the exact native DataEntryModal */}
-      {mode === "wizard" && step === 1
+      {/* Step 3: Reuses the exact native DataEntryModal */}
+      {mode === "wizard" && step === 2
         ? createPortal(
             <DataEntryModal
               open
@@ -422,42 +547,44 @@ function DesktopOnboardingFlow({ onComplete, onExploreDemo, onImport, demoLoadin
               masked={false}
               themeMode={resolvedTheme}
               entries={[]}
-              title="First snapshot · 2 of 4"
+              title="First snapshot · 3 of 5"
               cancelLabel="Back"
               saveLabel="Next"
               confirmOnCancel={false}
               closeOnSave={false}
-              onClose={() => setStep(0)}
+              requireNonZero
+              onClose={() => setStep(1)}
               onSave={(saved) => {
                 setDraftSnapshot(saved);
                 setError(null);
-                setStep(2);
+                setStep(3);
               }}
             />,
             document.body
           )
         : null}
 
-      {/* Step 3: Cash flow — native FinDash apple-card-dialog */}
-      {mode === "wizard" && step === 2
+      {/* Step 4: Cash flow — native FinDash apple-card-dialog */}
+      {mode === "wizard" && step === 3
         ? createPortal(
             <div
               className="modal-backdrop apple-modal-backdrop"
               onMouseDown={(e) => {
-                if (e.target === e.currentTarget) setStep(1);
+                if (e.target === e.currentTarget) setStep(2);
               }}
             >
               <section className="apple-card-dialog" role="dialog" aria-modal="true" aria-labelledby="ob-sheet-2">
                 <header className="apple-sheet-header">
-                  <button className="apple-sheet-cancel" type="button" onClick={() => setStep(1)}>
+                  <button className="apple-sheet-cancel" type="button" onClick={() => setStep(2)}>
                     Back
                   </button>
-                  <h2 id="ob-sheet-2">Cash flow · 3 of 4</h2>
+                  <h2 id="ob-sheet-2">Cash flow · 4 of 5</h2>
                   <button
                     className="apple-sheet-submit"
                     type="button"
+                    disabled={!canContinueCashFlow}
                     onClick={() => {
-                      if (validateCashFlow()) setStep(3);
+                      if (validateCashFlow()) setStep(4);
                     }}
                   >
                     Next
@@ -471,7 +598,7 @@ function DesktopOnboardingFlow({ onComplete, onExploreDemo, onImport, demoLoadin
                   <label className="apple-list-row" htmlFor="ob-income">
                     <div className="apple-list-label">
                       <span>Monthly take-home</span>
-                      <small className="apple-list-label-sub">Optional · salary after tax</small>
+                      <small className="apple-list-label-sub">Required · salary after tax</small>
                     </div>
                     <input
                       id="ob-income"
@@ -480,7 +607,7 @@ function DesktopOnboardingFlow({ onComplete, onExploreDemo, onImport, demoLoadin
                       inputMode="decimal"
                       value={monthlyIncome}
                       onChange={(e) => setMonthlyIncome(e.target.value.replace(/[^\d.,]/g, ""))}
-                      placeholder="₹0"
+                      placeholder={`${currencySymbol}0`}
                     />
                   </label>
 
@@ -496,7 +623,7 @@ function DesktopOnboardingFlow({ onComplete, onExploreDemo, onImport, demoLoadin
                       inputMode="decimal"
                       value={monthlyExpenses}
                       onChange={(e) => setMonthlyExpenses(e.target.value.replace(/[^\d.,]/g, ""))}
-                      placeholder="₹0"
+                      placeholder={`${currencySymbol}0`}
                     />
                   </label>
 
@@ -541,8 +668,9 @@ function DesktopOnboardingFlow({ onComplete, onExploreDemo, onImport, demoLoadin
                 <button
                   className="apple-modal-footer-save"
                   type="button"
+                  disabled={!canContinueCashFlow}
                   onClick={() => {
-                    if (validateCashFlow()) setStep(3);
+                    if (validateCashFlow()) setStep(4);
                   }}
                 >
                   Review setup
@@ -553,21 +681,21 @@ function DesktopOnboardingFlow({ onComplete, onExploreDemo, onImport, demoLoadin
           )
         : null}
 
-      {/* Step 4: Review & Finish — native FinDash apple-card-dialog */}
-      {mode === "wizard" && step === 3
+      {/* Step 5: Review & Finish — native FinDash apple-card-dialog */}
+      {mode === "wizard" && step === 4
         ? createPortal(
             <div
               className="modal-backdrop apple-modal-backdrop"
               onMouseDown={(e) => {
-                if (e.target === e.currentTarget) setStep(2);
+                if (e.target === e.currentTarget) setStep(3);
               }}
             >
               <section className="apple-card-dialog" role="dialog" aria-modal="true" aria-labelledby="ob-sheet-3">
                 <header className="apple-sheet-header">
-                  <button className="apple-sheet-cancel" type="button" onClick={() => setStep(2)}>
+                  <button className="apple-sheet-cancel" type="button" onClick={() => setStep(3)}>
                     Back
                   </button>
-                  <h2 id="ob-sheet-3">Finish · 4 of 4</h2>
+                  <h2 id="ob-sheet-3">Finish · 5 of 5</h2>
                   <button className="apple-sheet-submit" type="button" onClick={finishOnboarding}>
                     Done
                   </button>
@@ -605,21 +733,24 @@ function DesktopOnboardingFlow({ onComplete, onExploreDemo, onImport, demoLoadin
                 </div>
 
                 <div className="apple-list-group">
-                  <label className="apple-list-row" htmlFor="ob-reminder">
+                  <button
+                    type="button"
+                    className="apple-list-row settings-row-action"
+                    style={{ width: "100%", textAlign: "left", background: "transparent", border: 0, cursor: "pointer" }}
+                    onClick={() => {
+                      setReminderDayDraft(reminderDay);
+                      setReminderModalOpen(true);
+                    }}
+                  >
                     <div className="apple-list-label">
-                      <span>Monthly reminder day</span>
-                      <small className="apple-list-label-sub">Day of month (1–28)</small>
+                      <span>Snapshot reminder</span>
+                      <small className="apple-list-label-sub">Day of each month (1–28)</small>
                     </div>
-                    <input
-                      id="ob-reminder"
-                      className="apple-list-input"
-                      type="number"
-                      min={1}
-                      max={28}
-                      value={reminderDay}
-                      onChange={(e) => setReminderDay(Math.min(28, Math.max(1, Number(e.target.value) || 1)))}
-                    />
-                  </label>
+                    <span className="settings-row-action" style={{ gap: 6 }}>
+                      <span>{formatOrdinal(reminderDay)} of month</span>
+                      <span aria-hidden="true">›</span>
+                    </span>
+                  </button>
                 </div>
 
                 <SwitchControl
@@ -637,6 +768,77 @@ function DesktopOnboardingFlow({ onComplete, onExploreDemo, onImport, demoLoadin
 
                 <button className="apple-modal-footer-save" type="button" onClick={finishOnboarding} style={{ marginTop: 18 }}>
                   Create dashboard
+                </button>
+              </section>
+            </div>,
+            document.body
+          )
+        : null}
+
+      {reminderModalOpen
+        ? createPortal(
+            <div
+              className="modal-backdrop apple-modal-backdrop"
+              onMouseDown={(e) => {
+                if (e.target === e.currentTarget) setReminderModalOpen(false);
+              }}
+            >
+              <section className="apple-card-dialog settings-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="ob-reminder-title">
+                <header className="apple-sheet-header">
+                  <button className="settings-modal-close-btn" type="button" onClick={() => setReminderModalOpen(false)}>
+                    Close
+                  </button>
+                  <h2 id="ob-reminder-title">Snapshot reminder day</h2>
+                  <div />
+                </header>
+                <div className="reminder-stepper-box">
+                  <div className="reminder-stepper-row">
+                    <button
+                      type="button"
+                      className="apple-stepper-btn"
+                      onClick={() => setReminderDayDraft((d) => Math.max(1, d - 1))}
+                      aria-label="Decrease day"
+                    >
+                      −
+                    </button>
+                    <div className="reminder-day-display">
+                      <span className="reminder-big-num">{reminderDayDraft}</span>
+                      <span className="reminder-sublabel">Day of each month</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="apple-stepper-btn"
+                      onClick={() => setReminderDayDraft((d) => Math.min(28, d + 1))}
+                      aria-label="Increase day"
+                    >
+                      +
+                    </button>
+                  </div>
+                  <div className="apple-preset-pills" style={{ marginTop: "18px", marginBottom: "6px" }}>
+                    {[1, 10, 15, 25, 28].map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        className={`apple-preset-pill ${reminderDayDraft === d ? "is-active" : ""}`}
+                        onClick={() => setReminderDayDraft(d)}
+                      >
+                        {formatOrdinal(d)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <p className="money-modal-hint" style={{ textAlign: "center", marginBottom: "16px" }}>
+                  Days 29–31 are not offered.
+                </p>
+                <button
+                  className="apple-modal-footer-save"
+                  type="button"
+                  onClick={() => {
+                    setReminderDay(reminderDayDraft);
+                    setReminderModalOpen(false);
+                  }}
+                >
+                  Save
                 </button>
               </section>
             </div>,

@@ -532,7 +532,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 .snapshot-date-control-wrap { position: relative; display: inline-flex; border-radius: 999px; }
 .snapshot-date-control { display: inline-flex; min-height: 32px; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--muted-surface); color: var(--ink); cursor: pointer; font-size: 11px; font-weight: 600; }
 .snapshot-date-control-wrap:focus-within { outline: 2px solid var(--focus); outline-offset: 3px; }
-.snapshot-date-chevron { color: var(--ink-muted); font-size: 14px; line-height: 1; }
+.snapshot-date-chevron { display: inline-flex; align-items: center; justify-content: center; color: var(--ink-muted); flex: none; }
+.snapshot-sheet-save:disabled { opacity: 0.42; cursor: not-allowed; }
 .snapshot-date-input { position: absolute; z-index: 2; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .snapshot-editor-section { margin-top: 24px; padding-top: 12px; border-top: 2px solid var(--rule-strong); }
 .snapshot-editor-section-heading { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 8px; }
@@ -1877,6 +1878,14 @@ input[type="number"].modal-value-input::-webkit-outer-spin-button, input[type="n
   margin-bottom: 22px;
 }
 
+.apple-list-group:has(+ .switch-row) {
+  margin-bottom: 0;
+}
+
+.apple-list-group + .switch-row {
+  border-top: 0;
+}
+
 .apple-list-row {
   display: flex;
   align-items: center;
@@ -2166,7 +2175,12 @@ input[type="number"].modal-value-input::-webkit-outer-spin-button, input[type="n
   color: #101115;
 }
 
-.apple-modal-footer-save:hover {
+.apple-modal-footer-save:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.apple-modal-footer-save:hover:not(:disabled) {
   filter: brightness(0.92);
 }
 

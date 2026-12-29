@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { Career, Snapshot } from "../lib/types";
 import { ASSET_KEYS, getAssetPalette, getVisibleMarketAssets } from "../utils/config";
-import { formatCompactCurrency, formatCurrency, formatDateLabel, formatSigned, formatSignedPercent } from "../utils/format";
+import { formatCompactCurrency, formatCurrency, formatDateLabel, formatSigned, formatSignedPercent, getCurrencySymbol } from "../utils/format";
 import { getSnapshotTotals } from "../utils/insights";
-import { FormInput, SegmentedControl } from "./FormControls";
+import { ChevronDownIcon, FormInput, SegmentedControl } from "./FormControls";
 import { DatePickerModal } from "./DatePickerModal";
 import { AlertModal } from "./AlertModal";
 
@@ -23,6 +23,7 @@ interface Props {
   cancelLabel?: string;
   confirmOnCancel?: boolean;
   closeOnSave?: boolean;
+  requireNonZero?: boolean;
 }
 
 function localToday() {
@@ -83,7 +84,8 @@ export function DataEntryModal({
   saveLabel,
   cancelLabel = "Cancel",
   confirmOnCancel = true,
-  closeOnSave = true
+  closeOnSave = true,
+  requireNonZero = false
 }: Props) {
   const [draft, setDraft] = useState<Snapshot>(emptyEntry());
   const [noteOpen, setNoteOpen] = useState(false);
@@ -185,7 +187,7 @@ export function DataEntryModal({
         type="text"
         aria-label={label}
         inputMode="decimal"
-        value={editingAmounts[id] ?? (value === null ? "" : masked ? "₹ ••••" : formatCurrency(value, false))}
+        value={editingAmounts[id] ?? (value === null ? "" : masked ? `${getCurrencySymbol()} ••••` : formatCurrency(value, false))}
         onFocus={() => setEditingAmounts((current) => ({ ...current, [id]: value === null ? "" : String(value) }))}
         onChange={(event) => {
           setEditingAmounts((current) => ({ ...current, [id]: event.target.value.replace(/[^\d.,-]/g, "") }));
@@ -223,7 +225,9 @@ export function DataEntryModal({
   const visibleMarketAssets = getVisibleMarketAssets(entries, career, draft);
   const balanceSubtotal = balanceFields.reduce((total, field) => total + field.value, 0);
   const marketSubtotal = totals.marketValue;
+  const saveDisabled = requireNonZero && netWorth <= 0;
   const saveDraft = () => {
+    if (saveDisabled) return;
     onSave(draft);
     if (closeOnSave) onClose();
   };
@@ -257,7 +261,7 @@ export function DataEntryModal({
         <header className="snapshot-sheet-header">
           <button type="button" className="snapshot-sheet-action" onClick={cancelDraft}>{cancelLabel}</button>
           <h2 id="snapshot-dialog-title">{title ?? (entry ? "Edit snapshot" : "New snapshot")}</h2>
-          <button type="button" className="snapshot-sheet-action snapshot-sheet-save" onClick={saveDraft}>{saveLabel ?? "Save"}</button>
+          <button type="button" className="snapshot-sheet-action snapshot-sheet-save" onClick={saveDraft} disabled={saveDisabled}>{saveLabel ?? "Save"}</button>
         </header>
 
         <div className="snapshot-dialog-body snapshot-editor-body">
@@ -288,7 +292,7 @@ export function DataEntryModal({
                 aria-label={`Change snapshot date, currently ${formattedDate}`}
               >
                 <span>{!entry && isToday ? `Today, ${formattedDate}` : formattedDate}</span>
-                <span className="snapshot-date-chevron" aria-hidden="true">⌄</span>
+                <ChevronDownIcon className="snapshot-date-chevron" size={14} />
               </button>
             </div>
           </div>
@@ -354,7 +358,7 @@ export function DataEntryModal({
                         {amountInput(`${meta.label} invested`, `snapshot-${asset}-invested`, invested, `investments.${asset}.invested`)}
                       </label>
                       <p className={`snapshot-investment-performance${gain < 0 ? " is-negative" : ""}${hasValues ? "" : " is-neutral"}`}>
-                        {hasValues ? masked ? "₹ ••••" : <>{formatSigned(gain, false)}{percent}</> : "—"}
+                        {hasValues ? masked ? `${getCurrencySymbol()} ••••` : <>{formatSigned(gain, false)}{percent}</> : "—"}
                       </p>
                     </div>
                   </article>
@@ -365,12 +369,12 @@ export function DataEntryModal({
 
           <section className="snapshot-editor-section one-off-section" aria-labelledby="one-off-heading">
             <div className="snapshot-editor-section-heading"><div><h3 id="one-off-heading">One-off cash events</h3><p>Bonuses, trips, big purchases. Recurring income and spending live in Plan.</p></div></div>
-            {draft.oneOffs?.length ? <div className="one-off-list">{draft.oneOffs.map((item) => <div key={item.id}><span className={`one-off-type is-${item.type}`}>{item.type === "inflow" ? "In" : "Out"}</span><strong>{item.label}</strong><span>{masked ? "₹ ••••" : formatCurrency(item.amount, false)}</span><button type="button" aria-label={`Remove ${item.label}`} onClick={() => setDraft((current) => ({ ...current, oneOffs: (current.oneOffs ?? []).filter((event) => event.id !== item.id) }))}>×</button></div>)}</div> : null}
+            {draft.oneOffs?.length ? <div className="one-off-list">{draft.oneOffs.map((item) => <div key={item.id}><span className={`one-off-type is-${item.type}`}>{item.type === "inflow" ? "In" : "Out"}</span><strong>{item.label}</strong><span>{masked ? `${getCurrencySymbol()} ••••` : formatCurrency(item.amount, false)}</span><button type="button" aria-label={`Remove ${item.label}`} onClick={() => setDraft((current) => ({ ...current, oneOffs: (current.oneOffs ?? []).filter((event) => event.id !== item.id) }))}>×</button></div>)}</div> : null}
             <button type="button" className="one-off-toggle" aria-expanded={oneOffOpen} onClick={() => setOneOffOpen((open) => !open)}><span>{oneOffOpen ? "− Add one-off in/out" : "+ Add one-off in/out"}</span><i aria-hidden="true">{oneOffOpen ? "⌃" : "›"}</i></button>
             {oneOffOpen ? <div className="one-off-add-row">
               <SegmentedControl ariaLabel="Cash event direction" value={oneOffType} onChange={setOneOffType} className="one-off-direction" options={[{ value: "inflow", label: "Inflow" }, { value: "outflow", label: "Outflow" }]} />
               <FormInput aria-label="Cash event label" className="modal-text-input" value={oneOffLabel} onChange={(event) => setOneOffLabel(event.target.value)} placeholder="Bonus, travel, medical…" />
-              <FormInput aria-label="Cash event amount" className="modal-value-input" type="number" min="1" inputMode="decimal" value={oneOffAmount} onChange={(event) => setOneOffAmount(event.target.value)} placeholder="Amount in ₹" />
+              <FormInput aria-label="Cash event amount" className="modal-value-input" type="number" min="1" inputMode="decimal" value={oneOffAmount} onChange={(event) => setOneOffAmount(event.target.value)} placeholder={`Amount in ${getCurrencySymbol()}`} />
               <button type="button" className="primary-action" onClick={addOneOff}>Add event</button>
             </div> : null}
           </section>

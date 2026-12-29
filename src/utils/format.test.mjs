@@ -1,6 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formatDateRangeLabel, formatLakhsPerMonth, formatNextDueLabel, formatSignedPercent } from "./format.ts";
+import {
+  SUPPORTED_CURRENCIES,
+  formatCompactCurrency,
+  formatCurrency,
+  formatDateRangeLabel,
+  formatLakhsPerMonth,
+  formatNextDueLabel,
+  formatSignedPercent,
+  setCurrencyPreference,
+  setNumberFormatPreference
+} from "./format.ts";
 
 test("date range keeps month-day only within one year", () => {
   assert.equal(formatDateRangeLabel("2025-01-31", "2025-03-31"), "31 Jan – 31 Mar");
@@ -47,4 +57,38 @@ test("next due date adds the year when it is not the current one", () => {
 
 test("next due date clamps to the end of short months", () => {
   assert.equal(formatNextDueLabel("2026-01-31", 31, new Date("2026-02-01T00:00:00Z")), "28 Feb");
+});
+
+test("supported currencies include INR and major global currencies", () => {
+  const codes = new Set(SUPPORTED_CURRENCIES.map((c) => c.code));
+  for (const code of ["INR", "USD", "EUR", "GBP", "AED", "SGD", "CAD", "AUD", "JPY", "CHF"]) {
+    assert.ok(codes.has(code), `missing currency ${code}`);
+  }
+});
+
+test("currency and metric system format compact values correctly", () => {
+  try {
+    setCurrencyPreference("INR");
+    setNumberFormatPreference("indian");
+    assert.equal(formatCompactCurrency(12_500_000, false), "₹1.25\u202fCr");
+    assert.equal(formatCompactCurrency(250_000, false), "₹2.5\u202fL");
+    assert.equal(formatLakhsPerMonth(372_345), "₹3.7\u202fL");
+
+    setCurrencyPreference("USD");
+    setNumberFormatPreference("international");
+    assert.equal(formatCurrency(1_250_000, false), "$1,250,000");
+    assert.equal(formatCompactCurrency(1_250_000_000, false), "$1.25\u202fB");
+    assert.equal(formatCompactCurrency(12_500_000, false), "$12.5\u202fM");
+    assert.equal(formatCompactCurrency(250_000, false), "$250\u202fK");
+    assert.equal(formatLakhsPerMonth(372_345), "$372.3\u202fK");
+    assert.equal(formatLakhsPerMonth(2_400_000), "$2.4\u202fM");
+    assert.equal(formatCompactCurrency(1000, true), "$\u202f••••");
+
+    setCurrencyPreference("AED");
+    setNumberFormatPreference("international");
+    assert.equal(formatCompactCurrency(2_500_000, false), "AED\u202f2.5\u202fM");
+  } finally {
+    setCurrencyPreference("INR");
+    setNumberFormatPreference("indian");
+  }
 });

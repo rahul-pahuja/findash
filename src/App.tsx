@@ -23,7 +23,7 @@ import {
 } from "./db/findashDb";
 import type { BackupMeta, DataResponse, Dataset, RangeKey, Snapshot, TourState, XirrResponse } from "./lib/types";
 import { buildLocalDataResponse } from "./utils/derive";
-import { formatDateLabel, formatDateRangeLabel, formatNextDueLabel, setNumberFormatPreference } from "./utils/format";
+import { formatDateLabel, formatDateRangeLabel, formatNextDueLabel, getCurrencySymbol, setCurrencyPreference, setNumberFormatPreference } from "./utils/format";
 import { canonicalDatasetKey, createEmptyDataset, normalizeDataset, serializeDataset, validateDataset } from "./utils/schema";
 import { computeXirr } from "./utils/xirr";
 import { getBigMoves, getMostRecentMissingMonth, selectPeriod } from "./utils/insights";
@@ -331,6 +331,10 @@ export default function App() {
 
   useEffect(() => { document.documentElement.classList.toggle("dark", themeMode === "dark"); }, [themeMode]);
   useEffect(() => { setNumberFormatPreference(dataset.preferences.numberFormat); }, [dataset.preferences.numberFormat]);
+  useEffect(() => { setCurrencyPreference(dataset.meta.currency); }, [dataset.meta.currency]);
+  // Ensure synchronous formatting for the current render pass when currency or number format changes.
+  setNumberFormatPreference(dataset.preferences.numberFormat);
+  setCurrencyPreference(dataset.meta.currency);
   useEffect(() => { document.title = isPrivateMode ? "FinDash · Values hidden" : "FinDash"; }, [isPrivateMode]);
   useEffect(() => { if (!banner) return; const timer = setTimeout(() => setBanner(null), 3200); return () => clearTimeout(timer); }, [banner]);
 
@@ -790,7 +794,7 @@ export default function App() {
             <div className="snapshot-filters" role="tablist" aria-label="Filter snapshots">{(["all", "notes", "big-moves"] as const).map((filter) => <button key={filter} className={historyFilter === filter ? "is-selected" : ""} type="button" role="tab" aria-selected={historyFilter === filter} onClick={() => setHistoryFilter(filter)}>{filter === "all" ? "All" : filter === "notes" ? "With notes" : "Big moves"}</button>)}</div>
             <div className="snapshot-sort-control" role="group" aria-label="Sort snapshots">
               <span>Sort by</span>
-              {([ ["date", "Date"], ["change", "₹ change"], ["percent", "% change"] ] as Array<[SnapshotSortBy, string]>).map(([key, label]) => <button key={key} type="button" className={snapshotSort === key ? "is-selected" : ""} aria-pressed={snapshotSort === key} aria-label={`Sort by ${label}${snapshotSort === key ? `, ${snapshotSortDirection === "desc" ? "descending" : "ascending"}` : ""}`} onClick={() => selectSnapshotSort(key)}>{label}{snapshotSort === key ? <span aria-hidden="true">{snapshotSortDirection === "desc" ? " ↓" : " ↑"}</span> : null}</button>)}
+              {([ ["date", "Date"], ["change", `${getCurrencySymbol(dataset.meta.currency)} change`], ["percent", "% change"] ] as Array<[SnapshotSortBy, string]>).map(([key, label]) => <button key={key} type="button" className={snapshotSort === key ? "is-selected" : ""} aria-pressed={snapshotSort === key} aria-label={`Sort by ${label}${snapshotSort === key ? `, ${snapshotSortDirection === "desc" ? "descending" : "ascending"}` : ""}`} onClick={() => selectSnapshotSort(key)}>{label}{snapshotSort === key ? <span aria-hidden="true">{snapshotSortDirection === "desc" ? " ↓" : " ↑"}</span> : null}</button>)}
             </div>
           </div>
           <div className="history-table-toolbar"><div><h2>{historyFilter === "big-moves" ? "Top 5 moves" : historyFilter === "notes" ? "Snapshots with notes" : "All snapshots"}</h2><p>{historyFilter === "big-moves" ? "Ranked by absolute percentage change from the previous snapshot." : "Change and return use the immediately prior saved snapshot."}</p></div><span>{filteredSnapshots.length} records</span></div>

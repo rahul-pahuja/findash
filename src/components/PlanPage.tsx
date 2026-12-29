@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { Dataset, ExpenseEntry, Goal, RoleRecord } from "../lib/types";
-import { formatCompactCurrency, formatCurrency, formatDateLabel, formatLakhsPerMonth, formatSigned, formatSignedPercent } from "../utils/format";
+import { formatCompactCurrency, formatCurrency, formatDateLabel, formatLakhsPerMonth, formatSigned, formatSignedPercent, getCurrencySymbol } from "../utils/format";
 import { computeEsppProjection, getCurrentRole, getLatestComp, sortRolesNewestFirst, summarizeRsuForCareer } from "../utils/equitySchedule";
 import { getRegularCapitalPace, getSnapshotTotals } from "../utils/insights";
 import { getIncomeHistoryFromCareer } from "../utils/schema";
 import { buildPostTaxEquityInflows, estimateMonthYear, goalStatus, projectedMonths, projectedMonthsWithEquity, reachedGoalStatus, requiredMonthlyAmount, type GoalStatus } from "../utils/goalProjection";
 import { CompactCurrency } from "./CompactCurrency";
-import { SegmentedControl, SwitchControl } from "./FormControls";
+import { ChevronDownIcon, SegmentedControl, SwitchControl } from "./FormControls";
 import { GoalTimeline, type GoalProjectionView } from "./GoalTimeline";
 import { DatePickerModal } from "./DatePickerModal";
 import { AlertModal } from "./AlertModal";
@@ -1009,7 +1009,7 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
                 min="1"
                 value={amount}
                 onChange={(event) => setAmount(event.target.value)}
-                placeholder="₹0"
+                placeholder={`${getCurrencySymbol()}0`}
               />
             </label>
 
@@ -1053,13 +1053,13 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
               <p className="goal-suggestions-header">SUGGESTIONS</p>
               <div className="goal-suggestions-pills">
                 <button type="button" className="goal-suggestion-pill" onClick={() => setAmount("12500000")}>
-                  ₹1.25 Cr · next milestone
+                  {formatCompactCurrency(12_500_000, false)} · next milestone
                 </button>
                 <button type="button" className="goal-suggestion-pill" onClick={() => setAmount("50000000")}>
-                  ₹5 Cr
+                  {formatCompactCurrency(50_000_000, false)}
                 </button>
                 <button type="button" className="goal-suggestion-pill" onClick={() => setAmount("100000000")}>
-                  ₹10 Cr
+                  {formatCompactCurrency(100_000_000, false)}
                 </button>
               </div>
               <p className="goal-suggestion-hint">Add a name and amount to see your projection.</p>
@@ -1116,7 +1116,7 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
     <AlertModal
       open={removeConfirmOpen}
       title="Remove this goal?"
-      description={`${name || "This goal"} (${parsedGoalAmount > 0 ? formatCompactCurrency(parsedGoalAmount, masked) : "₹0"}) will be removed. You can undo for 8 seconds.`}
+      description={`${name || "This goal"} (${parsedGoalAmount > 0 ? formatCompactCurrency(parsedGoalAmount, masked) : `${getCurrencySymbol()}0`}) will be removed. You can undo for 8 seconds.`}
       actionLabel="Remove goal"
       cancelLabel="Cancel"
       variant="danger"
@@ -1326,7 +1326,7 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
             </div>
 
             <p className="money-modal-hint" style={{ textAlign: "center", marginBottom: "16px" }}>
-              Your cash buffer is {totals ? formatCompactCurrency(totals.liquidBuffer, masked) : "₹0"}. Add monthly expenses to see how many months it covers.
+              Your cash buffer is {totals ? formatCompactCurrency(totals.liquidBuffer, masked) : `${getCurrencySymbol()}0`}. Add monthly expenses to see how many months it covers.
             </p>
 
             <button
@@ -1427,10 +1427,10 @@ function MoneyHistoryDialog({
       <div className="money-entry-row">
         <span>From</span>
         <button type="button" className="apple-list-date-trigger" onClick={(e) => onOpenDatePicker(e.currentTarget)}>
-          {date ? formatDateLabel(date) : "Choose date"} <span className="chevron">⌄</span>
+          {date ? formatDateLabel(date) : "Choose date"} <ChevronDownIcon className="chevron" size={13} />
         </button>
       </div>
-      <label className="money-entry-row" htmlFor={`${kind}-amount`}><span>Monthly amount</span><span className="money-amount-input"><b>₹</b><input className="modal-value-input" id={`${kind}-amount`} type="number" inputMode="decimal" min="0" step="1" value={amount} onChange={(event) => onAmountChange(event.target.value)} placeholder="Enter amount" /></span></label>
+      <label className="money-entry-row" htmlFor={`${kind}-amount`}><span>Monthly amount</span><span className="money-amount-input"><b>{getCurrencySymbol()}</b><input className="modal-value-input" id={`${kind}-amount`} type="number" inputMode="decimal" min="0" step="1" value={amount} onChange={(event) => onAmountChange(event.target.value)} placeholder="Enter amount" /></span></label>
       <button className="apple-modal-footer-save" type="submit" disabled={!canAdd}>Add</button>
       <p>New entries apply from their start date, so earlier months keep their old value.</p>
     </form>
@@ -1448,9 +1448,10 @@ function HistoryAmount({ kind, from, amount, hidden, onEdit }: { kind: HistoryKi
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState(String(amount));
   const label = kind === "incomeHistory" ? "salary" : "expense";
-  return <label className="money-history-amount"><span>₹</span><input className="modal-value-input" aria-label={`${label} amount from ${from}`} type="text" inputMode="decimal" readOnly={hidden} value={hidden ? "••••" : isEditing ? draft : formatCurrency(amount, false).replace(/[₹\s]/g, "")} onFocus={() => { if (!hidden) { setDraft(String(amount)); setIsEditing(true); } }} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} onBlur={() => {
+  const symbol = getCurrencySymbol();
+  return <label className="money-history-amount"><span>{symbol}</span><input className="modal-value-input" aria-label={`${label} amount from ${from}`} type="text" inputMode="decimal" readOnly={hidden} value={hidden ? "••••" : isEditing ? draft : formatCurrency(amount, false).replace(/[^\d.,−-]/g, "")} onFocus={() => { if (!hidden) { setDraft(String(amount)); setIsEditing(true); } }} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} onBlur={() => {
     if (!isEditing || hidden) return;
-    const value = Number(draft.replace(/[₹,\s]/g, ""));
+    const value = Number(draft.replace(/[^\d.-]/g, ""));
     if (Number.isFinite(value) && value >= 0) onEdit(kind, from, value);
     else setDraft(String(amount));
     setIsEditing(false);

@@ -2,7 +2,14 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import type { Career, Dataset, LandingPageKey, RoleRecord, RsuGrant, RsuVestCadence } from "../lib/types";
 import { computeEsppProjection, getCurrentRole, getLatestComp, sortRolesNewestFirst } from "../utils/equitySchedule";
-import { formatCompactCurrency, formatCurrency, formatDateLabel } from "../utils/format";
+import {
+  SUPPORTED_CURRENCIES,
+  formatCompactCurrency,
+  formatCurrency,
+  formatDateLabel,
+  getCurrencyOption,
+  getCurrencySymbol
+} from "../utils/format";
 import { AlertModal } from "./AlertModal";
 import { DatePickerModal } from "./DatePickerModal";
 import { SegmentedControl, SettingsRow, SwitchControl } from "./FormControls";
@@ -29,6 +36,7 @@ type SettingsModal =
   | "companies"
   | "defaultPage"
   | "appearance"
+  | "currency"
   | "numberFormat"
   | "reminderDay"
   | null;
@@ -173,6 +181,10 @@ export function SettingsPage({
   const [datePickerAnchor, setDatePickerAnchor] = useState<HTMLElement | null>(null);
   const [editingMoney, setEditingMoney] = useState<Record<string, string>>({});
 
+  const currencyCode = dataset.meta.currency || "INR";
+  const currencyOption = getCurrencyOption(currencyCode);
+  const currencySymbol = getCurrencySymbol(currencyCode);
+
   function moneyInputProps(
     fieldId: string,
     rawValue: string,
@@ -182,14 +194,14 @@ export function SettingsPage({
     const hasValue = rawValue.trim() !== "" && Number.isFinite(parsed) && parsed > 0;
     const displayValue =
       editingMoney[fieldId] ??
-      (hasValue ? (privateMode ? "₹ ••••" : formatCurrency(parsed, false)) : "");
+      (hasValue ? (privateMode ? `${currencySymbol} ••••` : formatCurrency(parsed, false)) : "");
     return {
       id: fieldId,
       className: "apple-list-input",
       type: "text" as const,
       inputMode: "decimal" as const,
       readOnly: privateMode,
-      placeholder: "₹0",
+      placeholder: `${currencySymbol}0`,
       value: displayValue,
       onFocus: () => {
         if (privateMode) return;
@@ -401,7 +413,7 @@ export function SettingsPage({
         const cliffMonths = Math.round(Number(g.cliffMonths || "0"));
         const cliffPercent = Number(g.cliffPercent || "0");
         if (!Number.isFinite(totalValue) || totalValue < 0) {
-          setCompanyError(`Enter a valid INR value for "${label}".`);
+          setCompanyError(`Enter a valid ${currencyCode} value for "${label}".`);
           return;
         }
         if (!Number.isFinite(totalMonths) || totalMonths <= 0) {
@@ -502,8 +514,12 @@ export function SettingsPage({
   const appearanceLabel =
     settings.appearance === "auto" ? "System" : settings.appearance === "dark" ? "Dark" : "Light";
 
+  const currencyLabel = `${currencyOption.code} (${currencyOption.symbol}) · ${currencyOption.name}`;
+
   const numberFormatLabel =
-    settings.numberFormat === "indian" ? "Indian (₹1,00,000)" : "International (₹100,000)";
+    settings.numberFormat === "indian"
+      ? `Indian (${currencySymbol}1,00,000 · L / Cr)`
+      : `International (${currencySymbol}100,000 · K / M / B)`;
 
   const landingPageLabel =
     LANDING_PAGES.find((p) => p.value === settings.defaultLandingPage)?.label ?? "Dashboard";
@@ -642,7 +658,13 @@ export function SettingsPage({
             <span aria-hidden="true">›</span>
           </button>
         </SettingsRow>
-        <SettingsRow label="Number format">
+        <SettingsRow label="Currency" description="Shown across Snapshots, Goals, Dashboard, and Analytics.">
+          <button className="settings-row-action" type="button" onClick={() => setActiveModal("currency")}>
+            <span>{currencyLabel}</span>
+            <span aria-hidden="true">›</span>
+          </button>
+        </SettingsRow>
+        <SettingsRow label="Metric system" description="Compact units like Lakh/Crore or K/M/B.">
           <button className="settings-row-action" type="button" onClick={() => setActiveModal("numberFormat")}>
             <span>{numberFormatLabel}</span>
             <span aria-hidden="true">›</span>
@@ -922,7 +944,7 @@ export function SettingsPage({
                           <label className="apple-list-row">
                             <div>
                               <span className="apple-list-label">Annual base</span>
-                              <small className="apple-list-label-sub">Gross INR</small>
+                              <small className="apple-list-label-sub">Gross {currencyCode}</small>
                             </div>
                             <input
                               {...moneyInputProps("company-annual-base", companyDraft.annualBaseSalary, (cleaned) => {
@@ -935,7 +957,7 @@ export function SettingsPage({
                             <div>
                               <span className="apple-list-label">Annual bonus</span>
                               <small className="apple-list-label-sub">
-                                {draftCashTotal > 0 ? `= ${formatCompactCurrency(draftCashTotal, privateMode)} cash / yr` : "Target / cash INR"}
+                                {draftCashTotal > 0 ? `= ${formatCompactCurrency(draftCashTotal, privateMode)} cash / yr` : `Target / cash ${currencyCode}`}
                               </small>
                             </div>
                             <input
@@ -1019,7 +1041,7 @@ export function SettingsPage({
                                       <small className="apple-list-label-sub">
                                         {Number(grant.totalValue.replace(/,/g, "")) > 0
                                           ? `= ${formatCompactCurrency(Number(grant.totalValue.replace(/,/g, "")), privateMode)}`
-                                          : "INR estimate"}
+                                          : `${currencyCode} estimate`}
                                       </small>
                                     </div>
                                     <input
@@ -1255,19 +1277,63 @@ export function SettingsPage({
                   </>
                 )}
 
+                {activeModal === "currency" && (
+                  <>
+                    <header className="apple-sheet-header">
+                      <button className="settings-modal-close-btn" type="button" onClick={() => setActiveModal(null)}>
+                        Close
+                      </button>
+                      <h2>Currency</h2>
+                      <div />
+                    </header>
+                    <div className="apple-radio-list" style={{ maxHeight: "60vh", overflowY: "auto" }}>
+                      {SUPPORTED_CURRENCIES.map((item) => {
+                        const isSelected = currencyCode === item.code;
+                        return (
+                          <button
+                            key={item.code}
+                            type="button"
+                            className={`apple-radio-item ${isSelected ? "is-selected" : ""}`}
+                            onClick={() => {
+                              onChange({ ...dataset, meta: { ...dataset.meta, currency: item.code } });
+                              setActiveModal(null);
+                            }}
+                          >
+                            <div className="apple-radio-copy">
+                              <span className="apple-radio-title">{item.code} ({item.symbol})</span>
+                              <span className="apple-radio-desc">{item.name}</span>
+                            </div>
+                            <span className="apple-radio-circle">
+                              {isSelected && <span className="apple-radio-dot" />}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+
                 {activeModal === "numberFormat" && (
                   <>
                     <header className="apple-sheet-header">
                       <button className="settings-modal-close-btn" type="button" onClick={() => setActiveModal(null)}>
                         Close
                       </button>
-                      <h2>Number format</h2>
+                      <h2>Metric system</h2>
                       <div />
                     </header>
                     <div className="apple-radio-list">
                       {[
-                        { value: "indian", title: "Indian", desc: "₹1,14,39,069 · ₹1.14 Cr" },
-                        { value: "international", title: "International", desc: "₹11,439,069 · ₹11.4 M" }
+                        {
+                          value: "indian",
+                          title: "Indian (Lakh / Crore)",
+                          desc: `${currencySymbol}1,14,39,069 · ${currencySymbol}1.14 Cr · ${currencySymbol}3.7 L`
+                        },
+                        {
+                          value: "international",
+                          title: "International (K / M / B)",
+                          desc: `${currencySymbol}11,439,069 · ${currencySymbol}11.4 M · ${currencySymbol}370 K`
+                        }
                       ].map((item) => {
                         const isSelected = settings.numberFormat === item.value;
                         return (

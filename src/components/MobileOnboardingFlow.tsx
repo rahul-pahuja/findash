@@ -1,7 +1,14 @@
 import { createPortal } from "react-dom";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Dataset, Goal, RoleRecord, Snapshot } from "../lib/types";
-import { formatCompactCurrency, formatCurrency } from "../utils/format";
+import type { Dataset, Goal, NumberFormatPreference, RoleRecord, Snapshot } from "../lib/types";
+import {
+  SUPPORTED_CURRENCIES,
+  formatCompactCurrency,
+  formatCurrency,
+  getCurrencySymbol,
+  setCurrencyPreference,
+  setNumberFormatPreference
+} from "../utils/format";
 import { SCHEMA_VERSION, validateDataset } from "../utils/schema";
 import { DatePickerModal } from "./DatePickerModal";
 import { SwitchControl } from "./FormControls";
@@ -13,7 +20,7 @@ interface Props {
   demoLoading?: boolean;
 }
 
-type MobileStep = "welcome" | "name" | "snapshot" | "pace" | "goal" | "ready";
+type MobileStep = "welcome" | "name" | "currency" | "snapshot" | "pace" | "goal" | "ready";
 
 const GOAL_PRESETS = [
   { id: "emergency", label: "Emergency fund", amount: 300_000, monthsAhead: 12, type: "milestone" as const },
@@ -65,6 +72,10 @@ export function MobileOnboardingFlow({ onComplete, onImport }: Props) {
   // Step 2: Name
   const [profileName, setProfileName] = useState("");
 
+  // Step 3: Currency & metric system
+  const [currency, setCurrency] = useState("INR");
+  const [numberFormat, setNumberFormat] = useState<NumberFormatPreference>("indian");
+
   // Step 3: First snapshot (current + optional invested for investments)
   const [bank, setBank] = useState("");
   const [mfCurrent, setMfCurrent] = useState("");
@@ -112,6 +123,18 @@ export function MobileOnboardingFlow({ onComplete, onImport }: Props) {
   useEffect(() => {
     setError(null);
   }, [step]);
+
+  useEffect(() => {
+    setCurrencyPreference(currency);
+  }, [currency]);
+
+  useEffect(() => {
+    setNumberFormatPreference(numberFormat);
+  }, [numberFormat]);
+
+  setCurrencyPreference(currency);
+  setNumberFormatPreference(numberFormat);
+  const currencySymbol = getCurrencySymbol(currency);
 
   function selectPreset(presetId: string) {
     const preset = GOAL_PRESETS.find((p) => p.id === presetId);
@@ -188,7 +211,7 @@ export function MobileOnboardingFlow({ onComplete, onImport }: Props) {
 
     const dataset: Dataset = {
       schemaVersion: SCHEMA_VERSION,
-      meta: { currency: "INR", created: today, lastUpdated: today },
+      meta: { currency, created: today, lastUpdated: today },
       snapshots,
       career: { status: "salaried", roles },
       plan: {
@@ -201,7 +224,7 @@ export function MobileOnboardingFlow({ onComplete, onImport }: Props) {
       preferences: {
         profileName: profileName.trim(),
         appearance: "auto",
-        numberFormat: "indian",
+        numberFormat,
         defaultLandingPage: "dashboard",
         hideAmountsByDefault: false,
         autoHideOnBlur,
@@ -220,17 +243,18 @@ export function MobileOnboardingFlow({ onComplete, onImport }: Props) {
 
   const progressIndex =
     step === "name" ? 1
-    : step === "snapshot" ? 2
-    : step === "pace" ? 3
-    : step === "goal" ? 4
-    : step === "ready" ? 5
+    : step === "currency" ? 2
+    : step === "snapshot" ? 3
+    : step === "pace" ? 4
+    : step === "goal" ? 5
+    : step === "ready" ? 6
     : 0;
 
   return (
     <div className="mob-ob-shell page-enter">
       {step !== "welcome" ? (
-        <div className="mob-ob-progress" aria-label={`Step ${progressIndex} of 5`}>
-          {[1, 2, 3, 4, 5].map((i) => (
+        <div className="mob-ob-progress" aria-label={`Step ${progressIndex} of 6`}>
+          {[1, 2, 3, 4, 5, 6].map((i) => (
             <span key={i} className={`mob-ob-progress-seg${i <= progressIndex ? " is-filled" : ""}`} />
           ))}
         </div>
@@ -281,8 +305,63 @@ export function MobileOnboardingFlow({ onComplete, onImport }: Props) {
               type="button"
               className={canContinueName ? "mob-ob-btn-primary" : "mob-ob-btn-muted"}
               disabled={!canContinueName}
-              onClick={() => setStep("snapshot")}
+              onClick={() => setStep("currency")}
             >
+              Continue
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {step === "currency" ? (
+        <div className="mob-ob-screen">
+          <div className="mob-ob-body">
+            <h1 className="mob-ob-title">Pick your currency and units.</h1>
+            <p className="mob-ob-sub">Shown across Snapshots, Goals, and your dashboard.</p>
+
+            <div className="mob-ob-group">
+              <label className="mob-ob-group-row" htmlFor="mob-ob-currency">
+                <span>Currency</span>
+                <select
+                  id="mob-ob-currency"
+                  value={currency}
+                  onChange={(e) => setCurrency(e.target.value)}
+                  style={{ border: 0, background: "transparent", color: "inherit", font: "inherit", fontWeight: 600, textAlign: "right" }}
+                >
+                  {SUPPORTED_CURRENCIES.map((item) => (
+                    <option key={item.code} value={item.code}>
+                      {item.code} ({item.symbol}) · {item.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="mob-ob-group-row">
+                <span>Metric system</span>
+                <div className="apple-segmented-control" role="group" aria-label="Metric system">
+                  <button
+                    type="button"
+                    className={`apple-segmented-btn${numberFormat === "indian" ? " is-active" : ""}`}
+                    onClick={() => setNumberFormat("indian")}
+                  >
+                    Lakh / Cr
+                  </button>
+                  <button
+                    type="button"
+                    className={`apple-segmented-btn${numberFormat === "international" ? " is-active" : ""}`}
+                    onClick={() => setNumberFormat("international")}
+                  >
+                    K / M / B
+                  </button>
+                </div>
+              </div>
+              <div className="mob-ob-group-row">
+                <span>Preview</span>
+                <strong>{formatCurrency(12_500_000, false)} · {formatCompactCurrency(12_500_000, false)}</strong>
+              </div>
+            </div>
+          </div>
+          <div className="mob-ob-footer">
+            <button type="button" className="mob-ob-btn-primary" onClick={() => setStep("snapshot")}>
               Continue
             </button>
           </div>
@@ -297,7 +376,7 @@ export function MobileOnboardingFlow({ onComplete, onImport }: Props) {
 
             <div className="mob-ob-networth">
               <span className="mob-ob-eyebrow">Net worth</span>
-              <strong>{liveNetWorth === 0 ? "₹0" : formatCompactCurrency(liveNetWorth, false)}</strong>
+              <strong>{liveNetWorth === 0 ? `${currencySymbol}0` : formatCompactCurrency(liveNetWorth, false)}</strong>
             </div>
 
             <div className="mob-ob-rows-stack">
@@ -347,11 +426,11 @@ export function MobileOnboardingFlow({ onComplete, onImport }: Props) {
             <div className="mob-ob-group">
               <label className="mob-ob-group-row">
                 <span>Monthly take-home</span>
-                <MoneyInput value={monthlyIncome} onChange={setMonthlyIncome} placeholder="₹ Amount" ariaLabel="Monthly take-home" />
+                <MoneyInput value={monthlyIncome} onChange={setMonthlyIncome} placeholder={`${currencySymbol} Amount`} ariaLabel="Monthly take-home" />
               </label>
               <label className="mob-ob-group-row">
                 <span>Monthly expenses</span>
-                <MoneyInput value={monthlyExpenses} onChange={setMonthlyExpenses} placeholder="₹ Amount" ariaLabel="Monthly expenses" />
+                <MoneyInput value={monthlyExpenses} onChange={setMonthlyExpenses} placeholder={`${currencySymbol} Amount`} ariaLabel="Monthly expenses" />
               </label>
             </div>
           </div>
@@ -401,7 +480,7 @@ export function MobileOnboardingFlow({ onComplete, onImport }: Props) {
               ) : null}
               <label className="mob-ob-group-row">
                 <span>Target amount</span>
-                <MoneyInput value={goalAmount} onChange={setGoalAmount} placeholder="₹3,00,000" ariaLabel="Target amount" />
+                <MoneyInput value={goalAmount} onChange={setGoalAmount} placeholder={formatCurrency(300_000, false)} ariaLabel="Target amount" />
               </label>
               <button
                 ref={goalDateBtnRef}
@@ -608,7 +687,7 @@ function AmountRow({ label, value, onChange }: { label: string; value: string; o
   return (
     <label className="mob-ob-amount-row">
       <span>{label}</span>
-      <MoneyInput value={value} onChange={onChange} placeholder="₹0" ariaLabel={label} />
+      <MoneyInput value={value} onChange={onChange} placeholder={`${getCurrencySymbol()}0`} ariaLabel={label} />
     </label>
   );
 }
@@ -629,12 +708,12 @@ function InvestmentRow({
   onInvestedChange: (val: string) => void;
 }) {
   const currentNum = parseAmount(current);
-  const investedPlaceholder = currentNum > 0 ? formatCurrency(currentNum, false) : "₹0";
+  const investedPlaceholder = currentNum > 0 ? formatCurrency(currentNum, false) : `${getCurrencySymbol()}0`;
   return (
     <div className="mob-ob-invest-row">
       <div className="mob-ob-invest-main">
         <span>{label}</span>
-        <MoneyInput value={current} onChange={onCurrentChange} placeholder="₹0" ariaLabel={`${label} current value`} />
+        <MoneyInput value={current} onChange={onCurrentChange} placeholder={`${getCurrencySymbol()}0`} ariaLabel={`${label} current value`} />
       </div>
       {showInvested ? (
         <label className="mob-ob-invest-sub">
