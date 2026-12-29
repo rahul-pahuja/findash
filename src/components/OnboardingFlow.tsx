@@ -1,18 +1,18 @@
-import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import type { AppearancePreference, Dataset, NumberFormatPreference, RoleRecord, Snapshot } from "../lib/types";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Dataset, Goal, NumberFormatPreference, RoleRecord, Snapshot } from "../lib/types";
 import {
   SUPPORTED_CURRENCIES,
   formatCompactCurrency,
   formatCurrency,
-  formatDateLabel,
   getCurrencySymbol,
   setCurrencyPreference,
   setNumberFormatPreference
 } from "../utils/format";
-import { getSnapshotTotals } from "../utils/insights";
+import { requiredMonthlyAmount } from "../utils/goalProjection";
 import { SCHEMA_VERSION, validateDataset } from "../utils/schema";
-import { DataEntryModal } from "./DataEntryModal";
+import { CompactCurrency } from "./CompactCurrency";
+import { DatePickerModal } from "./DatePickerModal";
 import { SwitchControl } from "./FormControls";
 import { MobileOnboardingFlow } from "./MobileOnboardingFlow";
 
@@ -23,16 +23,34 @@ interface Props {
   demoLoading?: boolean;
 }
 
-type Step = 0 | 1 | 2 | 3 | 4;
+type DesktopStep = "welcome" | "name" | "currency" | "snapshot" | "pace" | "goal" | "ready";
+
+const WIZARD_STEPS: DesktopStep[] = ["name", "currency", "snapshot", "pace", "goal", "ready"];
+
+const GOAL_PRESETS = [
+  { id: "emergency", label: "Emergency fund", amount: 300_000, monthsAhead: 12, type: "milestone" as const },
+  { id: "home", label: "Home down payment", amount: 2_000_000, monthsAhead: 36, type: "long-term" as const },
+  { id: "milestone", label: "Next milestone", amount: 1_000_000, monthsAhead: 24, type: "milestone" as const },
+  { id: "retirement", label: "Retirement", amount: 50_000_000, monthsAhead: 180, type: "long-term" as const },
+  { id: "custom", label: "Custom", amount: 500_000, monthsAhead: 18, type: "milestone" as const }
+];
 
 function localToday() {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
-function num(value: string): number {
-  const parsed = Number(value.replace(/,/g, "").trim());
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+function addMonthsIso(months: number): string {
+  const now = new Date();
+  const d = new Date(Date.UTC(now.getFullYear(), now.getMonth() + months, 1));
+  return d.toISOString().slice(0, 10);
+}
+
+function formatMonthYear(iso: string): string {
+  if (!iso) return "Pick date";
+  const [y, m] = iso.split("-").map(Number);
+  if (!y || !m) return "Pick date";
+  return new Intl.DateTimeFormat("en-IN", { month: "short", year: "numeric" }).format(new Date(y, m - 1, 1));
 }
 
 function formatOrdinal(day: number): string {
@@ -46,13 +64,118 @@ function formatOrdinal(day: number): string {
   }
 }
 
-function makeInitialSnapshot(): Snapshot {
-  return {
-    date: localToday(),
-    cash: { bank: 0, benefitCard: 0 },
-    fixed: { cashWallet: 0, fd: 0 },
-    investments: {}
-  };
+function getGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+function parseAmount(raw: string): number {
+  const parsed = Number(raw.replace(/[^\d.]/g, ""));
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+}
+
+function DesktopMoneyInput({
+  value,
+  onChange,
+  placeholder,
+  ariaLabel,
+  autoFocus
+}: {
+  value: string;
+  onChange: (val: string) => void;
+  placeholder: string;
+  ariaLabel?: string;
+  autoFocus?: boolean;
+}) {
+  const [focused, setFocused] = useState(false);
+  const parsed = parseAmount(value);
+  const hasValue = value.trim() !== "" && parsed > 0;
+  const display = focused ? value : hasValue ? formatCurrency(parsed, false) : "";
+
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      className="dob-row-input is-numeric"
+      aria-label={ariaLabel}
+      placeholder={placeholder}
+      autoFocus={autoFocus}
+      value={display}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      onChange={(e) => onChange(e.target.value.replace(/[^\d.,]/g, ""))}
+    />
+  );
+}
+
+function DesktopAmountRow({
+  label,
+  value,
+  onChange,
+  autoFocus
+}: {
+  label: string;
+  value: string;
+  onChange: (val: string) => void;
+  autoFocus?: boolean;
+}) {
+  return (
+    <label className="dob-row">
+      <span className="dob-row-label">{label}</span>
+      <DesktopMoneyInput
+        value={value}
+        onChange={onChange}
+        placeholder={`${getCurrencySymbol()}0`}
+        ariaLabel={label}
+        autoFocus={autoFocus}
+      />
+    </label>
+  );
+}
+
+function DesktopInvestmentRow({
+  label,
+  current,
+  invested,
+  showInvested,
+  onCurrentChange,
+  onInvestedChange
+}: {
+  label: string;
+  current: string;
+  invested: string;
+  showInvested: boolean;
+  onCurrentChange: (val: string) => void;
+  onInvestedChange: (val: string) => void;
+}) {
+  const currentNum = parseAmount(current);
+  const investedPlaceholder = currentNum > 0 ? formatCurrency(currentNum, false) : `${getCurrencySymbol()}0`;
+  return (
+    <div className="dob-invest-row">
+      <label className="dob-invest-main">
+        <span className="dob-row-label">{label}</span>
+        <DesktopMoneyInput
+          value={current}
+          onChange={onCurrentChange}
+          placeholder={`${getCurrencySymbol()}0`}
+          ariaLabel={`${label} current value`}
+        />
+      </label>
+      {showInvested ? (
+        <label className="dob-invest-sub">
+          <span>Invested</span>
+          <DesktopMoneyInput
+            value={invested}
+            onChange={onInvestedChange}
+            placeholder={investedPlaceholder}
+            ariaLabel={`${label} invested amount`}
+          />
+        </label>
+      ) : null}
+    </div>
+  );
 }
 
 export function OnboardingFlow({ onComplete, onExploreDemo, onImport, demoLoading = false }: Props) {
@@ -89,121 +212,203 @@ export function OnboardingFlow({ onComplete, onExploreDemo, onImport, demoLoadin
   );
 }
 
-function DesktopOnboardingFlow({ onComplete, onExploreDemo, onImport, demoLoading = false }: Props) {
-  const [mode, setMode] = useState<"welcome" | "wizard">("welcome");
-  const [step, setStep] = useState<Step>(0);
+function DesktopOnboardingFlow({ onComplete, onImport }: Props) {
+  const [step, setStep] = useState<DesktopStep>("welcome");
   const [error, setError] = useState<string | null>(null);
-  const [previewMasked, setPreviewMasked] = useState(false);
 
-  // Step 1: Profile & display
+  // Step 1: Name
   const [profileName, setProfileName] = useState("");
-  const [appearance, setAppearance] = useState<AppearancePreference>("auto");
-  const [hideAmountsByDefault, setHideAmountsByDefault] = useState(false);
-  const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">("light");
 
   // Step 2: Currency & metric system
-  const [currency, setCurrency] = useState("INR");
-  const [numberFormat, setNumberFormat] = useState<NumberFormatPreference>("indian");
+  const [currency, setCurrency] = useState("USD");
+  const [numberFormat, setNumberFormat] = useState<NumberFormatPreference>("international");
 
-  // Step 3: Reuses the exact DataEntryModal!
-  const [draftSnapshot, setDraftSnapshot] = useState<Snapshot>(makeInitialSnapshot);
+  // Step 3: First snapshot (matches mobile fields + optional FD/wallet & invested)
+  const [bank, setBank] = useState("");
+  const [mfCurrent, setMfCurrent] = useState("");
+  const [mfInvested, setMfInvested] = useState("");
+  const [npsCurrent, setNpsCurrent] = useState("");
+  const [npsInvested, setNpsInvested] = useState("");
+  const [stocksCurrent, setStocksCurrent] = useState("");
+  const [stocksInvested, setStocksInvested] = useState("");
+  const [cryptoCurrent, setCryptoCurrent] = useState("");
+  const [cryptoInvested, setCryptoInvested] = useState("");
+  const [showOther, setShowOther] = useState(false);
+  const [showInvested, setShowInvested] = useState(false);
+  const [fd, setFd] = useState("");
+  const [cashWallet, setCashWallet] = useState("");
 
-  // Step 4: Cash flow & buffer (salaried only)
+  // Step 4: Income & spending
   const [monthlyIncome, setMonthlyIncome] = useState("");
   const [monthlyExpenses, setMonthlyExpenses] = useState("");
-  const [emergencyFundMonths, setEmergencyFundMonths] = useState(6);
-  const [expectedReturnPct, setExpectedReturnPct] = useState("");
 
-  // Step 5: Preferences & tour
+  // Step 5: First goal (matches mobile presets & defaults)
+  const [selectedPreset, setSelectedPreset] = useState<string>("emergency");
+  const [goalName, setGoalName] = useState("Emergency fund");
+  const [goalAmount, setGoalAmount] = useState("300000");
+  const [goalDate, setGoalDate] = useState(() => addMonthsIso(12));
+  const [goalSkipped, setGoalSkipped] = useState(false);
+  const [goalDatePickerOpen, setGoalDatePickerOpen] = useState(false);
+  const goalDateBtnRef = useRef<HTMLButtonElement>(null);
+
+  // Step 6: Ready
+  const [hideAmountsByDefault, setHideAmountsByDefault] = useState(false);
   const [reminderDay, setReminderDay] = useState(1);
   const [reminderModalOpen, setReminderModalOpen] = useState(false);
   const [reminderDayDraft, setReminderDayDraft] = useState(1);
   const [autoHideOnBlur, setAutoHideOnBlur] = useState(false);
-  const [startTour, setStartTour] = useState(true);
-
-  const canContinueProfile = profileName.trim().length > 0;
-  const canContinueCashFlow = num(monthlyIncome) > 0 && num(monthlyExpenses) > 0;
 
   useEffect(() => {
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-    const sync = () => {
-      const dark = appearance === "dark" || (appearance === "auto" && media.matches);
-      setResolvedTheme(dark ? "dark" : "light");
-      document.documentElement.classList.toggle("dark", dark);
-    };
-    sync();
-    media.addEventListener("change", sync);
-    return () => media.removeEventListener("change", sync);
-  }, [appearance]);
-
-  useEffect(() => {
-    setNumberFormatPreference(numberFormat);
-  }, [numberFormat]);
+    setError(null);
+  }, [step]);
 
   useEffect(() => {
     setCurrencyPreference(currency);
   }, [currency]);
 
-  // Keep format helpers synchronized synchronously for live previews and child modals.
-  setNumberFormatPreference(numberFormat);
+  useEffect(() => {
+    setNumberFormatPreference(numberFormat);
+  }, [numberFormat]);
+
+  // Keep format helpers synchronized synchronously for live previews.
   setCurrencyPreference(currency);
+  setNumberFormatPreference(numberFormat);
   const currencySymbol = getCurrencySymbol(currency);
 
-  function validateCashFlow(): boolean {
-    const inc = num(monthlyIncome);
-    const exp = num(monthlyExpenses);
-    if (inc <= 0) {
-      setError("Enter your monthly take-home income to continue.");
-      return false;
-    }
-    if (exp <= 0) {
-      setError("Enter your monthly expenses to continue.");
-      return false;
-    }
-    if (expectedReturnPct.trim() !== "") {
-      const ret = Number(expectedReturnPct);
-      if (!Number.isFinite(ret) || ret <= -100) {
-        setError("Expected annual return must be greater than −100%.");
-        return false;
-      }
-    }
-    setError(null);
-    return true;
+  const bankVal = parseAmount(bank);
+  const mfVal = parseAmount(mfCurrent);
+  const npsVal = parseAmount(npsCurrent);
+  const stocksVal = parseAmount(stocksCurrent);
+  const cryptoVal = parseAmount(cryptoCurrent);
+  const fdVal = parseAmount(fd);
+  const cashWalletVal = parseAmount(cashWallet);
+
+  const liquidTotal = bankVal + fdVal + cashWalletVal;
+  const liveNetWorth = useMemo(
+    () => liquidTotal + mfVal + npsVal + stocksVal + cryptoVal,
+    [liquidTotal, mfVal, npsVal, stocksVal, cryptoVal]
+  );
+
+  const allocationItems = useMemo(() => {
+    if (liveNetWorth <= 0) return [];
+    return [
+      { key: "mutualFunds", label: "Mutual funds", color: "var(--asset-mf)", value: mfVal },
+      { key: "nps", label: "NPS", color: "var(--asset-nps)", value: npsVal },
+      { key: "stockMarket", label: "Stocks", color: "var(--asset-stocks)", value: stocksVal },
+      { key: "crypto", label: "Crypto", color: "var(--asset-crypto)", value: cryptoVal },
+      { key: "cash", label: "Cash", color: "var(--asset-liquid)", value: liquidTotal }
+    ]
+      .filter((item) => item.value > 0)
+      .map((item) => ({
+        ...item,
+        pct: Math.round((item.value / liveNetWorth) * 100)
+      }))
+      .sort((a, b) => b.value - a.value);
+  }, [liveNetWorth, mfVal, npsVal, stocksVal, cryptoVal, liquidTotal]);
+
+  const incomeVal = parseAmount(monthlyIncome);
+  const expensesVal = parseAmount(monthlyExpenses);
+  const runwayMonths = expensesVal > 0 ? liquidTotal / expensesVal : null;
+
+  const targetVal = parseAmount(goalAmount);
+  const goalProgressPct = targetVal > 0 ? Math.min(100, Math.round((liveNetWorth / targetVal) * 100)) : 0;
+  const goalRemaining = Math.max(0, targetVal - liveNetWorth);
+  const todayIso = localToday();
+  const requiredMonthly =
+    !goalSkipped && targetVal > 0 && goalDate
+      ? requiredMonthlyAmount(liveNetWorth, targetVal, 0, todayIso, goalDate)
+      : null;
+
+  const displayName = profileName.trim();
+  const hasSnapshotData = liveNetWorth > 0;
+  const progressStepIndex = WIZARD_STEPS.indexOf(step);
+
+  const canContinueName = displayName.length > 0;
+  const canContinueSnapshot = liveNetWorth > 0;
+  const canContinuePace = incomeVal > 0 && expensesVal > 0;
+  const canCreateGoal =
+    (selectedPreset !== "custom" || goalName.trim().length > 0) &&
+    targetVal > 0 &&
+    Boolean(goalDate);
+
+  function selectPreset(presetId: string) {
+    const preset = GOAL_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    setSelectedPreset(preset.id);
+    setGoalName(preset.id === "custom" ? "" : preset.label);
+    setGoalAmount(String(preset.amount));
+    setGoalDate(addMonthsIso(preset.monthsAhead));
+    setGoalSkipped(false);
   }
 
-  function finishOnboarding() {
-    if (!validateCashFlow()) return;
+  function buildHolding(currentRaw: string, investedRaw: string) {
+    const current = parseAmount(currentRaw);
+    const invested = investedRaw.trim() === "" ? current : parseAmount(investedRaw);
+    if (current <= 0 && invested <= 0) return null;
+    return { invested, current };
+  }
 
-    const income = num(monthlyIncome);
-    const expenses = num(monthlyExpenses);
-    const roles: RoleRecord[] = income > 0
+  function finish(startTour: boolean) {
+    const today = localToday();
+    const investments: Snapshot["investments"] = {};
+    const mf = buildHolding(mfCurrent, mfInvested);
+    const nps = buildHolding(npsCurrent, npsInvested);
+    const stk = buildHolding(stocksCurrent, stocksInvested);
+    const cry = buildHolding(cryptoCurrent, cryptoInvested);
+
+    if (mf) investments.mutualFunds = mf;
+    if (nps) investments.nps = nps;
+    if (stk) investments.stockMarket = stk;
+    if (cry) investments.crypto = cry;
+
+    const snapshot: Snapshot = {
+      date: today,
+      cash: { bank: bankVal, benefitCard: 0 },
+      fixed: { fd: fdVal, cashWallet: cashWalletVal },
+      investments
+    };
+
+    const roles: RoleRecord[] = incomeVal > 0
       ? [{
           id: "role-primary",
           name: "Primary role",
           kind: "company",
-          startDate: draftSnapshot.date,
-          compensation: [{ from: draftSnapshot.date, monthlyTakeHome: income }]
+          startDate: today,
+          compensation: [{ from: today, monthlyTakeHome: incomeVal }]
         }]
       : [];
 
-    const expectedMarketReturn = expectedReturnPct.trim() === "" ? null : Number(expectedReturnPct) / 100;
-    const today = localToday();
+    const nowIso = new Date().toISOString();
+    const presetObj = GOAL_PRESETS.find((p) => p.id === selectedPreset);
+    const goals: Goal[] = !goalSkipped && targetVal > 0
+      ? [{
+          id: typeof globalThis.crypto !== "undefined" && typeof globalThis.crypto.randomUUID === "function"
+            ? globalThis.crypto.randomUUID()
+            : `goal-${Date.now()}`,
+          name: goalName.trim() || presetObj?.label || "First goal",
+          type: presetObj?.type ?? "milestone",
+          targetAmount: targetVal,
+          ...(goalDate ? { targetDate: goalDate } : {}),
+          createdAt: nowIso,
+          updatedAt: nowIso
+        }]
+      : [];
 
     const dataset: Dataset = {
       schemaVersion: SCHEMA_VERSION,
       meta: { currency, created: today, lastUpdated: today },
-      snapshots: [draftSnapshot],
+      snapshots: [snapshot],
       career: { status: "salaried", roles },
       plan: {
-        monthlyExpenses: expenses > 0 ? [{ from: draftSnapshot.date, amount: expenses }] : [],
-        emergencyFundMonths,
-        expectedMarketReturn,
+        monthlyExpenses: expensesVal > 0 ? [{ from: today, amount: expensesVal }] : [],
+        emergencyFundMonths: 6,
+        expectedMarketReturn: null,
         showZeroReturnScenario: true,
-        goals: []
+        goals
       },
       preferences: {
-        profileName: profileName.trim(),
-        appearance,
+        profileName: displayName,
+        appearance: "auto",
         numberFormat,
         defaultLandingPage: "dashboard",
         hideAmountsByDefault,
@@ -217,564 +422,640 @@ function DesktopOnboardingFlow({ onComplete, onExploreDemo, onImport, demoLoadin
       validateDataset(dataset);
       onComplete(dataset, { startTour });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Please review your details and try again.");
+      setError(err instanceof Error ? err.message : "Could not save your setup. Please check your entries.");
     }
   }
 
-  const snapshotTotals = getSnapshotTotals(draftSnapshot);
-  const cashSubtotal = snapshotTotals.liquidBuffer + (draftSnapshot.fixed?.fd ?? 0) + (draftSnapshot.fixed?.cashWallet ?? 0);
+  const goalStatusLabel = useMemo(() => {
+    if (goalProgressPct >= 100) return "Reached";
+    if (requiredMonthly !== null && incomeVal > 0 && expensesVal >= 0) {
+      const monthlySurplus = incomeVal - expensesVal;
+      if (monthlySurplus >= requiredMonthly) return "On track";
+      if (monthlySurplus > 0) return "Tight pace";
+    }
+    if (requiredMonthly !== null && requiredMonthly > 0) return "On track";
+    return "Draft";
+  }, [goalProgressPct, requiredMonthly, incomeVal, expensesVal]);
 
   return (
-    <div className="ob-shell ob-welcome-shell page-enter">
-      <header className="ob-topbar">
-        <div className="ob-brand">
-          <span className="brand-mark"><i /><i /></span>
-          <span>FinDash</span>
-        </div>
-        <span className="ob-origin-pill">On-device only</span>
-      </header>
-
-      <main className="ob-welcome-main">
-        <div className="ob-welcome-copy">
-          <p className="ob-eyebrow">Local-first wealth tracker</p>
-          <h1 className="ob-hero-title">Your money, one snapshot at a time.</h1>
-          <ul className="mob-ob-checklist" style={{ marginBottom: 28 }}>
-            <li><span aria-hidden="true">✓</span> Two minutes a month</li>
-            <li><span aria-hidden="true">✓</span> See what you added and what markets did</li>
-            <li><span aria-hidden="true">✓</span> Stays on this device</li>
-          </ul>
-
-          <div className="ob-welcome-cta-stack">
-            <button
-              type="button"
-              className="ob-btn-primary"
-              onClick={() => {
-                setError(null);
-                setStep(0);
-                setMode("wizard");
-              }}
-            >
-              Start fresh
-              <span aria-hidden="true">→</span>
-            </button>
-            <div className="ob-welcome-cta-row">
-              <button type="button" className="ob-btn-secondary" onClick={onImport}>
-                Import backup
-              </button>
-              <button
-                type="button"
-                className="ob-btn-secondary"
-                onClick={onExploreDemo}
-                disabled={demoLoading}
-              >
-                {demoLoading ? "Loading…" : "Try sample data"}
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <figure className="ob-preview" aria-label="Example FinDash dashboard preview">
-          <div className="ob-preview-top">
-            <div>
-              <span className="ob-preview-label">Net worth · Example</span>
-              <strong className="ob-preview-value">
-                {previewMasked ? "₹ ••••" : "₹12.4 L"}
-              </strong>
-              <span className="ob-preview-delta">
-                {previewMasked ? "••% this month" : "+₹42,800 (+3.6%)"}
-              </span>
-            </div>
-            <button
-              type="button"
-              className="ob-preview-eye"
-              onClick={() => setPreviewMasked((m) => !m)}
-              aria-label={previewMasked ? "Show preview amounts" : "Hide preview amounts"}
-              aria-pressed={previewMasked}
-              title="Try privacy mode"
-            >
-              {previewMasked ? (
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="m3 3 18 18M10.6 6.2A10.7 10.7 0 0 1 12 6c6.3 0 9.5 6 9.5 6a15.5 15.5 0 0 1-3.1 3.7M6.2 6.2C3.8 7.8 2.5 12 2.5 12s3.2 6 9.5 6c1.4 0 2.6-.3 3.7-.8" />
-                </svg>
-              ) : (
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M2.5 12s3.2-6 9.5-6 9.5 6 9.5 6-3.2 6-9.5 6-9.5-6-9.5-6Z" />
-                  <circle cx="12" cy="12" r="2.7" />
-                </svg>
-              )}
-            </button>
+    <div className="dob-shell page-enter">
+      {/* LEFT PANE */}
+      <section className="dob-left">
+        <div className="dob-left-top">
+          <div className="dob-brand">
+            <span className="brand-mark" aria-hidden="true"><i /><i /></span>
           </div>
 
-          <svg className="ob-preview-chart" viewBox="0 0 320 96" fill="none" preserveAspectRatio="none" aria-hidden="true">
-            <defs>
-              <linearGradient id="obSparkFill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="currentColor" stopOpacity="0.22" />
-                <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
-              </linearGradient>
-            </defs>
-            <path
-              d="M0 76 C 32 72, 54 62, 82 64 C 110 66, 128 50, 158 46 C 188 42, 210 52, 238 34 C 266 16, 294 20, 320 10 L 320 96 L 0 96 Z"
-              fill="url(#obSparkFill)"
-            />
-            <path
-              d="M0 84 C 48 80, 96 74, 158 66 C 218 58, 270 50, 320 42"
-              stroke="var(--ink-muted)"
-              strokeOpacity="0.45"
-              strokeWidth="1.5"
-              strokeDasharray="4 4"
-            />
-            <path
-              d="M0 76 C 32 72, 54 62, 82 64 C 110 66, 128 50, 158 46 C 188 42, 210 52, 238 34 C 266 16, 294 20, 320 10"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-            />
-            <circle cx="238" cy="34" r="4" fill="currentColor" stroke="var(--surface-raised)" strokeWidth="2" />
-          </svg>
-
-          <div className="ob-preview-goal">
-            <div className="ob-preview-goal-row">
-              <span>Emergency fund</span>
-              <b>{previewMasked ? "••%" : "82%"}</b>
+          {step !== "welcome" ? (
+            <div className="dob-progress" aria-label={`Step ${progressStepIndex + 1} of ${WIZARD_STEPS.length}`}>
+              {WIZARD_STEPS.map((s, idx) => (
+                <span
+                  key={s}
+                  className={`dob-progress-seg${idx <= progressStepIndex ? " is-filled" : ""}`}
+                />
+              ))}
             </div>
-            <div className="ob-preview-goal-track">
-              <span style={{ width: previewMasked ? "0%" : "82%" }} />
+          ) : null}
+        </div>
+
+        <div className="dob-left-body">
+          {error ? <p className="dob-error" role="alert">{error}</p> : null}
+
+          {step === "welcome" ? (
+            <div className="dob-step dob-step-welcome">
+              <h1 className="dob-title dob-title-hero">Your money, one snapshot at a time.</h1>
+              <ul className="mob-ob-checklist dob-checklist-mobile">
+                <li><span aria-hidden="true">✓</span> Two minutes a month</li>
+                <li><span aria-hidden="true">✓</span> See what you added and what markets did</li>
+                <li><span aria-hidden="true">✓</span> Stays on this device</li>
+              </ul>
             </div>
-          </div>
-        </figure>
-      </main>
+          ) : null}
 
-      <footer className="ob-welcome-footer">
-        <div>
-          <strong>Same-origin IndexedDB</strong>
-          <span>Other sites and apps cannot access your data.</span>
-        </div>
-        <div>
-          <strong>Portable JSON backups</strong>
-          <span>Export and restore your history anytime.</span>
-        </div>
-        <div>
-          <strong>Zero tracking</strong>
-          <span>No sign-up, analytics, or external requests.</span>
-        </div>
-      </footer>
+          {step === "name" ? (
+            <div className="dob-step">
+              <h1 className="dob-title">What should we call you?</h1>
+              <p className="dob-subtitle">Only used for your greeting.</p>
 
-      {/* Step 1: Profile — native FinDash apple-card-dialog */}
-      {mode === "wizard" && step === 0
-        ? createPortal(
-            <div
-              className="modal-backdrop apple-modal-backdrop"
-              onMouseDown={(e) => {
-                if (e.target === e.currentTarget) setMode("welcome");
-              }}
-            >
-              <section className="apple-card-dialog" role="dialog" aria-modal="true" aria-labelledby="ob-sheet-0">
-                <header className="apple-sheet-header">
-                  <button className="apple-sheet-cancel" type="button" onClick={() => setMode("welcome")}>
-                    Cancel
-                  </button>
-                  <h2 id="ob-sheet-0">Profile · 1 of 5</h2>
-                  <button
-                    className="apple-sheet-submit"
-                    type="button"
-                    disabled={!canContinueProfile}
-                    onClick={() => setStep(1)}
+              <div className="dob-group">
+                <label className="dob-group-row" htmlFor="dob-name-input">
+                  <span>Your name</span>
+                  <input
+                    id="dob-name-input"
+                    type="text"
+                    className="dob-row-input"
+                    placeholder="Your name"
+                    autoComplete="given-name"
+                    autoFocus
+                    value={profileName}
+                    onChange={(e) => setProfileName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && canContinueName) setStep("currency");
+                    }}
+                  />
+                </label>
+              </div>
+            </div>
+          ) : null}
+
+          {step === "currency" ? (
+            <div className="dob-step">
+              <h1 className="dob-title">Pick your currency and units.</h1>
+              <p className="dob-subtitle">Shown across Snapshots, Goals, and your dashboard.</p>
+
+              <div className="dob-group">
+                <label className="dob-group-row" htmlFor="dob-currency">
+                  <span>Currency</span>
+                  <select
+                    id="dob-currency"
+                    className="dob-select"
+                    value={currency}
+                    onChange={(e) => setCurrency(e.target.value)}
                   >
-                    Next
-                  </button>
-                </header>
+                    {SUPPORTED_CURRENCIES.map((item) => (
+                      <option key={item.code} value={item.code}>
+                        {item.code} ({item.symbol}) · {item.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
 
-                <p className="ob-sheet-sub">Personalize your greeting, theme, and default privacy mode.</p>
-
-                <div className="apple-list-group">
-                  <label className="apple-list-row" htmlFor="ob-name">
-                    <span className="apple-list-label">Name</span>
-                    <input
-                      id="ob-name"
-                      className="apple-list-input"
-                      type="text"
-                      value={profileName}
-                      onChange={(e) => setProfileName(e.target.value)}
-                      placeholder="Your name"
-                      autoComplete="given-name"
-                      autoFocus
-                    />
-                  </label>
-
-                  <div className="apple-list-row ob-sheet-row-stack-sm">
-                    <span className="apple-list-label">Appearance</span>
-                    <div className="apple-segmented-control" role="group" aria-label="Appearance">
-                      {(["auto", "light", "dark"] as const).map((opt) => (
-                        <button
-                          key={opt}
-                          type="button"
-                          className={`apple-segmented-btn${appearance === opt ? " is-active" : ""}`}
-                          onClick={() => setAppearance(opt)}
-                        >
-                          {opt === "auto" ? "System" : opt === "light" ? "Light" : "Dark"}
-                        </button>
-                      ))}
-                    </div>
+                <div className="dob-group-row">
+                  <span>Metric system</span>
+                  <div className="snapshot-filters dob-inline-filters" role="group" aria-label="Metric system">
+                    <button
+                      type="button"
+                      className={numberFormat === "indian" ? "is-selected" : undefined}
+                      onClick={() => setNumberFormat("indian")}
+                    >
+                      Lakh / Cr
+                    </button>
+                    <button
+                      type="button"
+                      className={numberFormat === "international" ? "is-selected" : undefined}
+                      onClick={() => setNumberFormat("international")}
+                    >
+                      K / M / B
+                    </button>
                   </div>
                 </div>
 
+                <div className="dob-group-row">
+                  <span>Preview</span>
+                  <strong>{formatCurrency(12_500_000, false)} · {formatCompactCurrency(12_500_000, false)}</strong>
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {step === "snapshot" ? (
+            <div className="dob-step">
+              <h1 className="dob-title">Add what you have today.</h1>
+              <p className="dob-subtitle">Rough numbers are fine. You can edit them any time.</p>
+
+              <div className="dob-field-list">
+                <DesktopAmountRow label="Bank balance" value={bank} onChange={setBank} autoFocus />
+                <DesktopInvestmentRow label="Mutual funds" current={mfCurrent} invested={mfInvested} showInvested={showInvested} onCurrentChange={setMfCurrent} onInvestedChange={setMfInvested} />
+                <DesktopInvestmentRow label="NPS" current={npsCurrent} invested={npsInvested} showInvested={showInvested} onCurrentChange={setNpsCurrent} onInvestedChange={setNpsInvested} />
+                <DesktopInvestmentRow label="Stocks" current={stocksCurrent} invested={stocksInvested} showInvested={showInvested} onCurrentChange={setStocksCurrent} onInvestedChange={setStocksInvested} />
+                <DesktopInvestmentRow label="Crypto" current={cryptoCurrent} invested={cryptoInvested} showInvested={showInvested} onCurrentChange={setCryptoCurrent} onInvestedChange={setCryptoInvested} />
+                {showOther ? (
+                  <>
+                    <DesktopAmountRow label="Fixed deposit" value={fd} onChange={setFd} />
+                    <DesktopAmountRow label="Cash wallet" value={cashWallet} onChange={setCashWallet} />
+                  </>
+                ) : null}
+              </div>
+
+              <div className="mob-ob-inline-links">
+                {!showOther ? (
+                  <button type="button" className="mob-ob-inline-link" onClick={() => setShowOther(true)}>
+                    + Fixed deposit or other
+                  </button>
+                ) : null}
+                <button type="button" className="mob-ob-inline-link" onClick={() => setShowInvested((v) => !v)}>
+                  {showInvested ? "Hide invested amounts" : "+ Add invested amounts"}
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {step === "pace" ? (
+            <div className="dob-step">
+              <h1 className="dob-title">Unlock your pace.</h1>
+              <p className="dob-subtitle">Gives you savings rate and emergency runway.</p>
+
+              <div className="dob-group">
+                <label className="dob-group-row">
+                  <span>Monthly take-home</span>
+                  <DesktopMoneyInput
+                    value={monthlyIncome}
+                    onChange={setMonthlyIncome}
+                    placeholder={`${currencySymbol} Amount`}
+                    ariaLabel="Monthly take-home"
+                    autoFocus
+                  />
+                </label>
+                <label className="dob-group-row">
+                  <span>Monthly expenses</span>
+                  <DesktopMoneyInput
+                    value={monthlyExpenses}
+                    onChange={setMonthlyExpenses}
+                    placeholder={`${currencySymbol} Amount`}
+                    ariaLabel="Monthly expenses"
+                  />
+                </label>
+              </div>
+            </div>
+          ) : null}
+
+          {step === "goal" ? (
+            <div className="dob-step">
+              <h1 className="dob-title">What are you building towards?</h1>
+              <p className="dob-subtitle">Optional. Pick one or add goals later.</p>
+
+              <div className="dob-preset-pills" role="group" aria-label="Goal presets">
+                {GOAL_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={`dob-preset-pill${selectedPreset === preset.id ? " is-active" : ""}`}
+                    onClick={() => selectPreset(preset.id)}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="dob-group">
+                {selectedPreset === "custom" ? (
+                  <label className="dob-group-row">
+                    <span>Goal name</span>
+                    <input
+                      type="text"
+                      className="dob-row-input"
+                      placeholder="e.g. Europe trip"
+                      value={goalName}
+                      onChange={(e) => {
+                        setGoalName(e.target.value);
+                        setGoalSkipped(false);
+                      }}
+                    />
+                  </label>
+                ) : null}
+
+                <label className="dob-group-row">
+                  <span>Target amount</span>
+                  <DesktopMoneyInput
+                    value={goalAmount}
+                    onChange={(val) => {
+                      setGoalAmount(val);
+                      setGoalSkipped(false);
+                    }}
+                    placeholder={formatCurrency(300_000, false)}
+                    ariaLabel="Target amount"
+                  />
+                </label>
+
+                <button
+                  ref={goalDateBtnRef}
+                  type="button"
+                  className="dob-group-row dob-row-button"
+                  onClick={() => setGoalDatePickerOpen(true)}
+                >
+                  <span>Target date</span>
+                  <span className="dob-row-value">
+                    {formatMonthYear(goalDate)} <span aria-hidden="true">›</span>
+                  </span>
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {step === "ready" ? (
+            <div className="dob-step">
+              <h1 className="dob-title">You&apos;re set.</h1>
+              <p className="dob-subtitle">Your first snapshot is saved.</p>
+
+              <div className="dob-group">
+                <div className="dob-group-row">
+                  <span>First snapshot</span>
+                  <strong>Today</strong>
+                </div>
+                <div className="dob-group-row">
+                  <span>Goal</span>
+                  <strong>{goalSkipped ? "None yet" : (goalName.trim() || "Emergency fund")}</strong>
+                </div>
+                <button
+                  type="button"
+                  className="dob-group-row dob-row-button"
+                  onClick={() => {
+                    setReminderDayDraft(reminderDay);
+                    setReminderModalOpen(true);
+                  }}
+                >
+                  <span>Snapshot reminder</span>
+                  <strong>{formatOrdinal(reminderDay)} of month ›</strong>
+                </button>
+              </div>
+
+              <div className="dob-group dob-switch-group">
                 <SwitchControl
                   label="Hide amounts by default"
-                  description="Mask all values every time FinDash opens."
                   checked={hideAmountsByDefault}
                   onChange={setHideAmountsByDefault}
                 />
-
-                <button
-                  className="apple-modal-footer-save"
-                  type="button"
-                  disabled={!canContinueProfile}
-                  onClick={() => setStep(1)}
-                  style={{ marginTop: 18 }}
-                >
-                  Continue to currency
-                </button>
-              </section>
-            </div>,
-            document.body
-          )
-        : null}
-
-      {/* Step 2: Currency & metric system — native FinDash apple-card-dialog */}
-      {mode === "wizard" && step === 1
-        ? createPortal(
-            <div
-              className="modal-backdrop apple-modal-backdrop"
-              onMouseDown={(e) => {
-                if (e.target === e.currentTarget) setStep(0);
-              }}
-            >
-              <section className="apple-card-dialog" role="dialog" aria-modal="true" aria-labelledby="ob-sheet-currency">
-                <header className="apple-sheet-header">
-                  <button className="apple-sheet-cancel" type="button" onClick={() => setStep(0)}>
-                    Back
-                  </button>
-                  <h2 id="ob-sheet-currency">Currency &amp; units · 2 of 5</h2>
-                  <button className="apple-sheet-submit" type="button" onClick={() => setStep(2)}>
-                    Next
-                  </button>
-                </header>
-
-                <p className="ob-sheet-sub">Used across Snapshots, Goals, Dashboard, and Analytics.</p>
-
-                <div className="apple-list-group">
-                  <label className="apple-list-row" htmlFor="ob-currency">
-                    <div className="apple-list-label">
-                      <span>Currency</span>
-                      <small className="apple-list-label-sub">Major currencies including INR</small>
-                    </div>
-                    <select
-                      id="ob-currency"
-                      className="apple-list-input"
-                      value={currency}
-                      onChange={(e) => setCurrency(e.target.value)}
-                      style={{ cursor: "pointer" }}
-                    >
-                      {SUPPORTED_CURRENCIES.map((item) => (
-                        <option key={item.code} value={item.code}>
-                          {item.code} ({item.symbol}) · {item.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <div className="apple-list-row ob-sheet-row-stack-sm">
-                    <div className="apple-list-label">
-                      <span>Metric system</span>
-                      <small className="apple-list-label-sub">
-                        {numberFormat === "indian"
-                          ? "Lakhs & Crores (L / Cr)"
-                          : "Thousands, Millions & Billions (K / M / B)"}
-                      </small>
-                    </div>
-                    <div className="apple-segmented-control" role="group" aria-label="Metric system">
-                      <button
-                        type="button"
-                        className={`apple-segmented-btn${numberFormat === "indian" ? " is-active" : ""}`}
-                        onClick={() => setNumberFormat("indian")}
-                      >
-                        Lakh / Cr
-                      </button>
-                      <button
-                        type="button"
-                        className={`apple-segmented-btn${numberFormat === "international" ? " is-active" : ""}`}
-                        onClick={() => setNumberFormat("international")}
-                      >
-                        K / M / B
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="ob-summary-card" style={{ marginTop: 14 }}>
-                  <div className="ob-summary-rows">
-                    <div>
-                      <span>Full amount</span>
-                      <b>{formatCurrency(12_500_000, false)}</b>
-                    </div>
-                    <div>
-                      <span>Compact view</span>
-                      <b>{formatCompactCurrency(12_500_000, false)}</b>
-                    </div>
-                    <div>
-                      <span>Smaller amount</span>
-                      <b>{formatCompactCurrency(250_000, false)}</b>
-                    </div>
-                  </div>
-                </div>
-
-                <button className="apple-modal-footer-save" type="button" onClick={() => setStep(2)} style={{ marginTop: 18 }}>
-                  Continue to snapshot
-                </button>
-              </section>
-            </div>,
-            document.body
-          )
-        : null}
-
-      {/* Step 3: Reuses the exact native DataEntryModal */}
-      {mode === "wizard" && step === 2
-        ? createPortal(
-            <DataEntryModal
-              open
-              entry={draftSnapshot}
-              initialDate={draftSnapshot.date}
-              masked={false}
-              themeMode={resolvedTheme}
-              entries={[]}
-              title="First snapshot · 3 of 5"
-              cancelLabel="Back"
-              saveLabel="Next"
-              confirmOnCancel={false}
-              closeOnSave={false}
-              requireNonZero
-              onClose={() => setStep(1)}
-              onSave={(saved) => {
-                setDraftSnapshot(saved);
-                setError(null);
-                setStep(3);
-              }}
-            />,
-            document.body
-          )
-        : null}
-
-      {/* Step 4: Cash flow — native FinDash apple-card-dialog */}
-      {mode === "wizard" && step === 3
-        ? createPortal(
-            <div
-              className="modal-backdrop apple-modal-backdrop"
-              onMouseDown={(e) => {
-                if (e.target === e.currentTarget) setStep(2);
-              }}
-            >
-              <section className="apple-card-dialog" role="dialog" aria-modal="true" aria-labelledby="ob-sheet-2">
-                <header className="apple-sheet-header">
-                  <button className="apple-sheet-cancel" type="button" onClick={() => setStep(2)}>
-                    Back
-                  </button>
-                  <h2 id="ob-sheet-2">Cash flow · 4 of 5</h2>
-                  <button
-                    className="apple-sheet-submit"
-                    type="button"
-                    disabled={!canContinueCashFlow}
-                    onClick={() => {
-                      if (validateCashFlow()) setStep(4);
-                    }}
-                  >
-                    Next
-                  </button>
-                </header>
-
-                <p className="ob-sheet-sub">Unlocks savings rate, emergency runway, and goal timelines.</p>
-                {error ? <p className="settings-inline-error" role="alert">{error}</p> : null}
-
-                <div className="apple-list-group">
-                  <label className="apple-list-row" htmlFor="ob-income">
-                    <div className="apple-list-label">
-                      <span>Monthly take-home</span>
-                      <small className="apple-list-label-sub">Required · salary after tax</small>
-                    </div>
-                    <input
-                      id="ob-income"
-                      className="apple-list-input"
-                      type="text"
-                      inputMode="decimal"
-                      value={monthlyIncome}
-                      onChange={(e) => setMonthlyIncome(e.target.value.replace(/[^\d.,]/g, ""))}
-                      placeholder={`${currencySymbol}0`}
-                    />
-                  </label>
-
-                  <label className="apple-list-row" htmlFor="ob-expenses">
-                    <div className="apple-list-label">
-                      <span>Monthly expenses</span>
-                      <small className="apple-list-label-sub">Used for emergency runway</small>
-                    </div>
-                    <input
-                      id="ob-expenses"
-                      className="apple-list-input"
-                      type="text"
-                      inputMode="decimal"
-                      value={monthlyExpenses}
-                      onChange={(e) => setMonthlyExpenses(e.target.value.replace(/[^\d.,]/g, ""))}
-                      placeholder={`${currencySymbol}0`}
-                    />
-                  </label>
-
-                  <div className="apple-list-row ob-sheet-row-stack-sm">
-                    <div className="apple-list-label">
-                      <span>Emergency target</span>
-                      <small className="apple-list-label-sub">Months of expenses</small>
-                    </div>
-                    <div className="apple-segmented-control" role="group" aria-label="Emergency fund target">
-                      {[3, 6, 9, 12].map((months) => (
-                        <button
-                          key={months}
-                          type="button"
-                          className={`apple-segmented-btn${emergencyFundMonths === months ? " is-active" : ""}`}
-                          onClick={() => setEmergencyFundMonths(months)}
-                        >
-                          {months}m
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <label className="apple-list-row" htmlFor="ob-return">
-                    <div className="apple-list-label">
-                      <span>Expected return %</span>
-                      <small className="apple-list-label-sub">Optional · annual market return</small>
-                    </div>
-                    <input
-                      id="ob-return"
-                      className="apple-list-input"
-                      type="number"
-                      step="0.5"
-                      min="-99"
-                      inputMode="decimal"
-                      value={expectedReturnPct}
-                      onChange={(e) => setExpectedReturnPct(e.target.value)}
-                      placeholder="e.g. 12"
-                    />
-                  </label>
-                </div>
-
-                <button
-                  className="apple-modal-footer-save"
-                  type="button"
-                  disabled={!canContinueCashFlow}
-                  onClick={() => {
-                    if (validateCashFlow()) setStep(4);
-                  }}
-                >
-                  Review setup
-                </button>
-              </section>
-            </div>,
-            document.body
-          )
-        : null}
-
-      {/* Step 5: Review & Finish — native FinDash apple-card-dialog */}
-      {mode === "wizard" && step === 4
-        ? createPortal(
-            <div
-              className="modal-backdrop apple-modal-backdrop"
-              onMouseDown={(e) => {
-                if (e.target === e.currentTarget) setStep(3);
-              }}
-            >
-              <section className="apple-card-dialog" role="dialog" aria-modal="true" aria-labelledby="ob-sheet-3">
-                <header className="apple-sheet-header">
-                  <button className="apple-sheet-cancel" type="button" onClick={() => setStep(3)}>
-                    Back
-                  </button>
-                  <h2 id="ob-sheet-3">Finish · 5 of 5</h2>
-                  <button className="apple-sheet-submit" type="button" onClick={finishOnboarding}>
-                    Done
-                  </button>
-                </header>
-
-                {error ? <p className="settings-inline-error" role="alert">{error}</p> : null}
-
-                <div className="ob-summary-card">
-                  <div className="ob-summary-hero">
-                    <span>Starting net worth · {formatDateLabel(draftSnapshot.date, false)}</span>
-                    <strong>{formatCompactCurrency(snapshotTotals.netWorth, false)}</strong>
-                  </div>
-                  <div className="ob-summary-rows">
-                    <div>
-                      <span>Cash &amp; deposits</span>
-                      <b>{formatCompactCurrency(cashSubtotal, false)}</b>
-                    </div>
-                    <div>
-                      <span>Investments</span>
-                      <b>{formatCompactCurrency(snapshotTotals.marketValue, false)}</b>
-                    </div>
-                    <div>
-                      <span>Monthly cash flow</span>
-                      <b>
-                        {num(monthlyIncome) > 0 ? formatCompactCurrency(num(monthlyIncome), false) : "—"}
-                        {" / "}
-                        {num(monthlyExpenses) > 0 ? formatCompactCurrency(num(monthlyExpenses), false) : "—"}
-                      </b>
-                    </div>
-                    <div>
-                      <span>Emergency target</span>
-                      <b>{emergencyFundMonths} months</b>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="apple-list-group">
-                  <button
-                    type="button"
-                    className="apple-list-row settings-row-action"
-                    style={{ width: "100%", textAlign: "left", background: "transparent", border: 0, cursor: "pointer" }}
-                    onClick={() => {
-                      setReminderDayDraft(reminderDay);
-                      setReminderModalOpen(true);
-                    }}
-                  >
-                    <div className="apple-list-label">
-                      <span>Snapshot reminder</span>
-                      <small className="apple-list-label-sub">Day of each month (1–28)</small>
-                    </div>
-                    <span className="settings-row-action" style={{ gap: 6 }}>
-                      <span>{formatOrdinal(reminderDay)} of month</span>
-                      <span aria-hidden="true">›</span>
-                    </span>
-                  </button>
-                </div>
-
                 <SwitchControl
-                  label="Hide amounts when switching apps"
-                  description="Auto-mask whenever this tab loses focus."
+                  label="Hide amounts when app loses focus"
                   checked={autoHideOnBlur}
                   onChange={setAutoHideOnBlur}
                 />
-                <SwitchControl
-                  label="Take a quick guided tour"
-                  description="7 short highlights across the app."
-                  checked={startTour}
-                  onChange={setStartTour}
+              </div>
+            </div>
+          ) : null}
+        </div>
+
+        {/* Bottom action bar */}
+        <footer className="dob-left-footer">
+          {step === "welcome" ? (
+            <>
+              <button type="button" className="dob-btn-primary" onClick={() => setStep("name")}>
+                Start fresh
+              </button>
+              <button type="button" className="dob-btn-muted" onClick={onImport}>
+                Import backup
+              </button>
+            </>
+          ) : null}
+
+          {step === "name" ? (
+            <button
+              type="button"
+              className={canContinueName ? "dob-btn-primary" : "dob-btn-muted"}
+              disabled={!canContinueName}
+              onClick={() => setStep("currency")}
+            >
+              Continue
+            </button>
+          ) : null}
+
+          {step === "currency" ? (
+            <button type="button" className="dob-btn-primary" onClick={() => setStep("snapshot")}>
+              Continue
+            </button>
+          ) : null}
+
+          {step === "snapshot" ? (
+            <button
+              type="button"
+              className={canContinueSnapshot ? "dob-btn-primary" : "dob-btn-muted"}
+              disabled={!canContinueSnapshot}
+              onClick={() => setStep("pace")}
+            >
+              Continue
+            </button>
+          ) : null}
+
+          {step === "pace" ? (
+            <button
+              type="button"
+              className={canContinuePace ? "dob-btn-primary" : "dob-btn-muted"}
+              disabled={!canContinuePace}
+              onClick={() => setStep("goal")}
+            >
+              Continue
+            </button>
+          ) : null}
+
+          {step === "goal" ? (
+            <>
+              <button
+                type="button"
+                className={canCreateGoal ? "dob-btn-primary" : "dob-btn-muted"}
+                disabled={!canCreateGoal}
+                onClick={() => {
+                  setGoalSkipped(false);
+                  setStep("ready");
+                }}
+              >
+                Create goal
+              </button>
+              <button
+                type="button"
+                className="dob-btn-link"
+                onClick={() => {
+                  setGoalSkipped(true);
+                  setStep("ready");
+                }}
+              >
+                Skip
+              </button>
+            </>
+          ) : null}
+
+          {step === "ready" ? (
+            <>
+              <button
+                type="button"
+                className="dob-btn-primary"
+                onClick={() => finish(true)}
+              >
+                Take the 30-second tour
+              </button>
+              <button
+                type="button"
+                className="dob-btn-muted"
+                onClick={() => finish(false)}
+              >
+                Explore on my own
+              </button>
+            </>
+          ) : null}
+        </footer>
+      </section>
+
+      {/* RIGHT PANE — Live Preview */}
+      <aside className="dob-right" aria-label="Live preview">
+        <div className="dob-preview-stage">
+          {step === "welcome" ? (
+            <div className="dob-card">
+              <span className="dob-card-label">Net worth</span>
+              <strong className="dob-card-hero dob-welcome-headline">
+                One clear timeline
+              </strong>
+              <p className="dob-card-caption">
+                Track cash, investments, and goals in your own currency and units.
+              </p>
+              <svg className="dob-sparkline" viewBox="0 0 360 112" fill="none" preserveAspectRatio="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id="dobSparkFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="var(--action)" stopOpacity="0.18" />
+                    <stop offset="100%" stopColor="var(--action)" stopOpacity="0.02" />
+                  </linearGradient>
+                </defs>
+                <path
+                  d="M0 98 L 62 84 L 124 72 L 190 54 L 246 34 L 298 14 L 360 22 L 360 112 L 0 112 Z"
+                  fill="url(#dobSparkFill)"
                 />
+                <path
+                  d="M0 98 L 62 84 L 124 72 L 190 54 L 246 34 L 298 14 L 360 22"
+                  stroke="var(--action)"
+                  strokeWidth="2.4"
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+              </svg>
+              <div className="dob-welcome-footer-row">
+                <div className="snapshot-filters dob-inline-filters" role="group" aria-label="Number format">
+                  <button
+                    type="button"
+                    className={numberFormat === "indian" ? "is-selected" : undefined}
+                    onClick={() => setNumberFormat("indian")}
+                  >
+                    Lakh / Cr
+                  </button>
+                  <button
+                    type="button"
+                    className={numberFormat === "international" ? "is-selected" : undefined}
+                    onClick={() => setNumberFormat("international")}
+                  >
+                    K / M / B
+                  </button>
+                </div>
+                <span className="dob-welcome-note">Any currency · On-device only</span>
+              </div>
+            </div>
+          ) : null}
 
-                <button className="apple-modal-footer-save" type="button" onClick={finishOnboarding} style={{ marginTop: 18 }}>
-                  Create dashboard
-                </button>
-              </section>
-            </div>,
-            document.body
-          )
-        : null}
+          {step === "name" ? (
+            <div className="dob-preview-stack">
+              <p className="dob-preview-greeting">
+                {getGreeting()}{displayName ? `, ${displayName}` : ""}
+              </p>
+              <div className="dob-card">
+                <span className="dob-card-label">Net worth</span>
+                <strong className="dob-card-hero dob-card-hero-muted">{currencySymbol}—</strong>
+                <p className="dob-card-caption">Your first snapshot fills this in.</p>
+              </div>
+            </div>
+          ) : null}
 
+          {step === "currency" ? (
+            <div className="dob-card">
+              <span className="dob-card-label">Formatting preview</span>
+              <CompactCurrency value={12_500_000} masked={false} className="dob-card-hero" />
+              <div className="allocation-data-list dob-preview-list">
+                <div className="allocation-data-row dob-preview-row">
+                  <span>Full amount</span>
+                  <b>{formatCurrency(12_500_000, false)}</b>
+                </div>
+                <div className="allocation-data-row dob-preview-row">
+                  <span>Compact view</span>
+                  <b>{formatCompactCurrency(12_500_000, false)}</b>
+                </div>
+                <div className="allocation-data-row dob-preview-row">
+                  <span>Smaller amount</span>
+                  <b>{formatCompactCurrency(250_000, false)}</b>
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {step === "snapshot" ? (
+            <div className="dob-card">
+              <span className="dob-card-label">Net worth</span>
+              <CompactCurrency value={hasSnapshotData ? liveNetWorth : 0} masked={false} className="dob-card-hero" />
+
+              {hasSnapshotData ? (
+                <>
+                  <div className="allocation-stacked-bar">
+                    {allocationItems.map((item) => (
+                      <span
+                        key={item.key}
+                        style={{ flexGrow: Math.max(item.pct, 1), background: item.color }}
+                      />
+                    ))}
+                  </div>
+                  <div className="allocation-data-list">
+                    {allocationItems.map((item) => (
+                      <div key={item.key} className="allocation-data-row dob-alloc-data-row">
+                        <span className="allocation-name">
+                          <i style={{ background: item.color }} />
+                          <span>{item.label}</span>
+                        </span>
+                        <strong>{formatCompactCurrency(item.value, false)}</strong>
+                        <b>{item.pct}%</b>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <p className="dob-card-caption">Enter your balances to see your allocation live.</p>
+              )}
+            </div>
+          ) : null}
+
+          {step === "pace" ? (
+            <div className="dob-preview-stack">
+              <div className="dob-card">
+                <span className="dob-card-label">Emergency runway</span>
+                <strong className="dob-card-hero">
+                  {runwayMonths !== null ? runwayMonths.toFixed(1) : "—"}
+                  {runwayMonths !== null ? <span className="dob-card-unit">months</span> : null}
+                </strong>
+                <p className="dob-card-caption">
+                  {runwayMonths !== null
+                    ? `${formatCompactCurrency(liquidTotal, false)} cash ÷ ${formatCurrency(expensesVal, false)} a month`
+                    : "Enter monthly expenses to calculate your runway."}
+                </p>
+              </div>
+
+              <div className="dob-card dob-card-compact">
+                <span className="dob-card-label">Savings rate</span>
+                <p className="dob-card-caption">Appears after your second snapshot.</p>
+              </div>
+            </div>
+          ) : null}
+
+          {step === "goal" ? (
+            <div className="goal-tile dob-goal-tile">
+              <div className="dob-goal-card-top">
+                <span className="goal-tile-name">
+                  {goalName.trim() || "Your goal"}
+                </span>
+                <span className="dob-goal-badge">{goalStatusLabel}</span>
+              </div>
+
+              <div className="goal-tile-amount">
+                <CompactCurrency value={targetVal > 0 ? targetVal : 0} masked={false} />
+              </div>
+
+              <div className="goal-progress-track">
+                <span style={{ width: `${goalProgressPct}%` }} />
+              </div>
+
+              <div className="goal-progress-labels">
+                <strong>{goalProgressPct}% there</strong>
+                <span>{formatCompactCurrency(goalRemaining, false)} to go</span>
+              </div>
+
+              <p className="goal-tile-copy">
+                {requiredMonthly !== null && requiredMonthly > 0
+                  ? `Needs about ${formatCompactCurrency(Math.ceil(requiredMonthly), false)} a month by ${formatMonthYear(goalDate)}, with no market growth.`
+                  : goalProgressPct >= 100
+                    ? "Your current net worth already covers this goal."
+                    : "Set a target amount and date to see your monthly pace."}
+              </p>
+            </div>
+          ) : null}
+
+          {step === "ready" ? (
+            <div className="dob-preview-stack">
+              <p className="dob-preview-greeting">
+                {getGreeting()}{displayName ? `, ${displayName}` : ""}
+              </p>
+
+              <div className="dob-card">
+                <span className="dob-card-label">Net worth</span>
+                <CompactCurrency value={hasSnapshotData ? liveNetWorth : 0} masked={false} className="dob-card-hero" />
+
+                {hasSnapshotData ? (
+                  <>
+                    <div className="allocation-stacked-bar">
+                      {allocationItems.map((item) => (
+                        <span
+                          key={item.key}
+                          style={{ flexGrow: Math.max(item.pct, 1), background: item.color }}
+                        />
+                      ))}
+                    </div>
+                    <div className="allocation-data-list">
+                      {allocationItems.map((item) => (
+                        <div key={item.key} className="allocation-data-row dob-alloc-data-row">
+                          <span className="allocation-name">
+                            <i style={{ background: item.color }} />
+                            <span>{item.label}</span>
+                          </span>
+                          <strong>{formatCompactCurrency(item.value, false)}</strong>
+                          <b>{item.pct}%</b>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <p className="dob-card-caption">Add your first balances whenever you are ready.</p>
+                )}
+              </div>
+
+              {!goalSkipped && targetVal > 0 ? (
+                <div className="dob-goal-strip">
+                  <span>{goalName.trim() || "First goal"}</span>
+                  <b>{goalProgressPct}%</b>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
+        <span className="dob-watermark">
+          PREVIEW · {hasSnapshotData || displayName ? "LIVE" : "SAMPLE"}
+        </span>
+      </aside>
+
+      {/* Date picker modal for Goal target date */}
+      <DatePickerModal
+        open={goalDatePickerOpen}
+        value={goalDate}
+        anchorEl={goalDateBtnRef.current}
+        onClose={() => setGoalDatePickerOpen(false)}
+        onSelect={(nextDate) => {
+          setGoalDate(nextDate);
+          setGoalSkipped(false);
+          setGoalDatePickerOpen(false);
+        }}
+      />
+
+      {/* Reminder day stepper modal */}
       {reminderModalOpen
         ? createPortal(
             <div
@@ -788,7 +1069,7 @@ function DesktopOnboardingFlow({ onComplete, onExploreDemo, onImport, demoLoadin
                   <button className="settings-modal-close-btn" type="button" onClick={() => setReminderModalOpen(false)}>
                     Close
                   </button>
-                  <h2 id="ob-reminder-title">Snapshot reminder day</h2>
+                  <h2 id="ob-reminder-title">Snapshot reminder</h2>
                   <div />
                 </header>
                 <div className="reminder-stepper-box">
