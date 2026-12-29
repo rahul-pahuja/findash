@@ -5,7 +5,7 @@ import { formatCompactCurrency, formatCurrency, formatDateLabel, formatLakhsPerM
 import { computeEsppProjection, getCurrentRole, getLatestComp, sortRolesNewestFirst, summarizeRsuForCareer } from "../utils/equitySchedule";
 import { getRegularCapitalPace, getSnapshotTotals } from "../utils/insights";
 import { getIncomeHistoryFromCareer } from "../utils/schema";
-import { buildPostTaxEquityInflows, estimateMonthYear, goalStatus, projectedMonths, projectedMonthsWithEquity, reachedGoalStatus, requiredMonthlyAmount, type GoalStatus } from "../utils/goalProjection";
+import { buildPostTaxEquityInflows, estimateMonthYear, goalStatus, projectedMonths, projectedMonthsWithEquity, reachedGoalStatus, requiredMonthlyAmount, resolveProjectionPace, type GoalStatus } from "../utils/goalProjection";
 import { CompactCurrency } from "./CompactCurrency";
 import { ChevronDownIcon, SegmentedControl, SwitchControl } from "./FormControls";
 import { GoalTimeline, type GoalProjectionView } from "./GoalTimeline";
@@ -133,8 +133,10 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
       asOfDate
     );
   }, [hasFutureEquity, rsuSummary.upcomingEvents, esppProjection?.nextPurchaseDate, esppProjection?.discountGainPerOffering, currentCompany?.espp?.offeringMonths, rsuTaxPercent, esppTaxPercent, rsuAnnualReturn, esppAnnualReturn, asOfDate]);
-  const projectionPace = pace6 && pace6.amountPerMonth > 0 ? pace6.amountPerMonth : null;
-  const hasPace = projectionPace !== null && entries.length >= 2;
+  const resolvedPace = resolveProjectionPace(pace6?.amountPerMonth ?? null, monthlyIncome, monthlyExpenses);
+  const projectionPace = resolvedPace.amountPerMonth;
+  const isEstimatedPace = resolvedPace.source === "estimated";
+  const hasPace = projectionPace !== null;
   const goals = useMemo(() => dataset.plan.goals ?? [], [dataset.plan.goals]);
 
   const goalViews = useMemo<Array<GoalProjectionView & { status: GoalStatus | null; required: number | null; withEquity: { months: number; label: string; monthsSaved: number | null } | null }>>(() => {
@@ -526,7 +528,11 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
         {goals.length ? <GoalTimeline projections={goalViews} drawnIds={drawnIds} current={totals.netWorth} latestDate={latest.date} pace={hasPace ? projectionPace : null} expectedReturn={expectedReturn} showZeroScenario={showZeroScenario} includeUpcomingEquity={includeUpcomingEquity} equityInflows={equityInflows} masked={masked} canProject={hasPace} hoveredId={hoveredGoalId} onHoverGoal={setHoveredGoalId} /> : null}
 
         {hasPace ? (
-          expectedReturn === null ? (
+          isEstimatedPace ? (
+            <p className="goal-projection-footnote">
+              Estimated from take-home minus expenses ({formatCompactCurrency(projectionPace!, masked)} a month){expectedReturn !== null ? ` plus ${(expectedReturn * 100).toFixed(1)}% expected return` : ""}. Actual pace unlocks once you have 2 snapshots 30+ days apart.{reachedViews.length > 0 ? " Reached goals are listed below, not plotted." : ""}
+            </p>
+          ) : expectedReturn === null ? (
             <p className="goal-projection-footnote">
               Showing your current pace only.{" "}
               <button type="button" className="goal-notice-link" onClick={openMarketReturnModal}>

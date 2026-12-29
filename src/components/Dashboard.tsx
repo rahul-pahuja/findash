@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 import type { DataResponse, RangeKey, Snapshot } from "../lib/types";
 import { formatCompactCurrency, formatDateLabel, formatLakhsPerMonth, formatSigned } from "../utils/format";
+import { getIncomeHistoryFromCareer } from "../utils/schema";
 import { getPeakDrawdown, getRegularCapitalPace, getSnapshotTotals } from "../utils/insights";
-import { estimateMonthYear, goalStatus, pickNextGoal, projectedMonths, requiredMonthlyAmount, type GoalStatus } from "../utils/goalProjection";
+import { estimateMonthYear, goalStatus, pickNextGoal, projectedMonths, requiredMonthlyAmount, resolveProjectionPace, type GoalStatus } from "../utils/goalProjection";
 import { Charts } from "./Charts";
 import { CompactCurrency } from "./CompactCurrency";
 import { TableView } from "./TableView";
@@ -70,17 +71,27 @@ export function Dashboard({ response, masked, themeMode, onOpenHistory, onEdit, 
   const nextGoal = pickNextGoal(response.dataset.plan.goals, totals.netWorth);
   const goalProgress = nextGoal ? Math.min(100, Math.max(0, totals.netWorth / nextGoal.targetAmount * 100)) : 0;
   const capitalPace = getRegularCapitalPace(entries, 6);
+  const incomeHistory = getIncomeHistoryFromCareer(response.dataset.career.roles);
+  const currentIncome = [...incomeHistory].sort((a, b) => a.from.localeCompare(b.from)).filter((item) => item.from <= latest.date).at(-1);
+  const currentExpense = [...response.dataset.plan.monthlyExpenses].sort((a, b) => a.from.localeCompare(b.from)).filter((item) => item.from <= latest.date).at(-1);
+  const resolvedPace = resolveProjectionPace(
+    capitalPace?.amountPerMonth ?? null,
+    currentIncome?.monthlyAmount ?? null,
+    currentExpense?.amount ?? null
+  );
+  const projectionPace = resolvedPace.amountPerMonth;
+  const isEstimatedPace = resolvedPace.source === "estimated";
   const expectedReturn = response.dataset.plan.expectedMarketReturn;
 
   // Milestone tile projection: pace plus expected return against the goal's target date.
-  const projectedMonthsValue = nextGoal && capitalPace && expectedReturn !== null
-    ? projectedMonths(totals.netWorth, nextGoal.targetAmount, capitalPace.amountPerMonth, expectedReturn)
+  const projectedMonthsValue = nextGoal && projectionPace !== null && expectedReturn !== null
+    ? projectedMonths(totals.netWorth, nextGoal.targetAmount, projectionPace, expectedReturn)
     : null;
   const projectedLabel = latest && projectedMonthsValue !== null ? estimateMonthYear(latest.date, projectedMonthsValue) : null;
   const goalStatusValue: GoalStatus | null = nextGoal?.targetDate && projectedMonthsValue !== null
     ? goalStatus(projectedMonthsValue, nextGoal.targetDate, latest.date)
     : null;
-  const canProjectTile = Boolean(capitalPace && expectedReturn !== null && projectedMonthsValue !== null);
+  const canProjectTile = Boolean(projectionPace !== null && expectedReturn !== null && projectedMonthsValue !== null);
   const requiredMonthly = nextGoal?.targetDate && expectedReturn !== null
     ? requiredMonthlyAmount(totals.netWorth, nextGoal.targetAmount, expectedReturn, latest.date, nextGoal.targetDate)
     : null;
@@ -112,10 +123,10 @@ export function Dashboard({ response, masked, themeMode, onOpenHistory, onEdit, 
           <div className="goal-progress-track" role="progressbar" aria-label={`${nextGoal.name} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={masked ? undefined : Math.round(goalProgress)} aria-valuetext={masked ? "Progress hidden" : `${goalProgress.toFixed(1)}% complete`}><span style={{ width: masked ? "0%" : `${goalProgress}%` }} /></div>
           <p className="goal-tile-mobile-summary">
             {masked ? "••%" : `${goalProgress.toFixed(1)}%`} of {formatCompactCurrency(nextGoal.targetAmount, masked)}
-            {canProjectTile && projectedLabel ? ` · ${projectedLabel} at your pace` : ""}
+            {canProjectTile && projectedLabel ? ` · ${projectedLabel} at ${isEstimatedPace ? "est. pace" : "your pace"}` : ""}
           </p>
           <div className="goal-progress-labels"><span>{masked ? "••% there" : `${goalProgress.toFixed(1)}% there`}</span><span>{formatCompactCurrency(Math.max(0, nextGoal.targetAmount - totals.netWorth), masked)} to go</span></div>
-          {canProjectTile && projectedLabel ? <p className="goal-tile-line">{projectedLabel} at your pace.{nextGoal.targetDate ? ` Your target is ${displayDate(nextGoal.targetDate)}.` : ""}</p> : null}
+          {canProjectTile && projectedLabel ? <p className="goal-tile-line">{projectedLabel} at {isEstimatedPace ? "your estimated pace" : "your pace"}.{nextGoal.targetDate ? ` Your target is ${displayDate(nextGoal.targetDate)}.` : ""}</p> : null}
           {requiredMonthly !== null && requiredMonthly > 0 ? <p className="goal-tile-line">To hit it, add about <span className="nowrap-amount">{formatLakhsPerMonth(requiredMonthly, masked)}</span> a month.</p> : null}
           <button className="goal-edit-link" type="button" onClick={(e) => { e.stopPropagation(); onOpenPlan(); }}>Open Plan <span aria-hidden="true">→</span></button>
         </aside> : <aside className="goal-tile is-empty" aria-label="Set a financial milestone">

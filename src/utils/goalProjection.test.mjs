@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildPostTaxEquityInflows, goalStatus, pickNextGoal, projectedMonths, projectedMonthsWithEquity, reachedGoalStatus, requiredMonthlyAmount } from "./goalProjection.ts";
+import { buildPostTaxEquityInflows, goalStatus, pickNextGoal, projectedMonths, projectedMonthsWithEquity, reachedGoalStatus, requiredMonthlyAmount, resolveProjectionPace } from "./goalProjection.ts";
 
 const goal = (id, { amount, date, type = "milestone" }) => ({
   id,
@@ -196,5 +196,24 @@ test("buildPostTaxEquityInflows applies RSU and ESPP annual return % before tax"
   assert.equal(amounts.length, 2);
   assert.ok(Math.abs(amounts[0] - 92_000) <= 10);
   assert.ok(Math.abs(amounts[1] - 770_000) <= 100);
+});
+
+test("resolveProjectionPace prefers actual pace and falls back to positive income minus expenses only when missing", () => {
+  // No history yet, positive surplus -> estimated
+  assert.deepEqual(resolveProjectionPace(null, 25_000, 12_000), { amountPerMonth: 13_000, source: "estimated" });
+
+  // No history yet, zero or negative surplus -> none
+  assert.deepEqual(resolveProjectionPace(null, 12_000, 12_000), { amountPerMonth: null, source: "none" });
+  assert.deepEqual(resolveProjectionPace(null, 10_000, 15_000), { amountPerMonth: null, source: "none" });
+
+  // No history yet, missing income or expenses -> none
+  assert.deepEqual(resolveProjectionPace(null, 25_000, null), { amountPerMonth: null, source: "none" });
+  assert.deepEqual(resolveProjectionPace(null, null, 12_000), { amountPerMonth: null, source: "none" });
+
+  // Actual positive pace always wins over surplus
+  assert.deepEqual(resolveProjectionPace(8_000, 25_000, 12_000), { amountPerMonth: 8_000, source: "actual" });
+
+  // Actual negative pace does NOT fall back to estimated surplus
+  assert.deepEqual(resolveProjectionPace(-2_000, 25_000, 12_000), { amountPerMonth: null, source: "actual" });
 });
 

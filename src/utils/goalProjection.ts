@@ -169,6 +169,37 @@ export function pickNextGoal(goals: Goal[], netWorth: number) {
  * Calculates the timing difference between when a goal was achieved and its
  * target date in calendar months. Returns early, late, on time, or plain Reached.
  */
+export interface ProjectionPaceResult {
+  amountPerMonth: number | null;
+  source: "actual" | "estimated" | "none";
+}
+
+/**
+ * Resolves the monthly pace used for goal projections.
+ * - Uses measured capital pace whenever snapshot history provides one (even if <= 0).
+ * - Falls back to estimated surplus (monthlyIncome - monthlyExpenses) only when
+ *   there isn't enough snapshot history yet (pace6 === null) and surplus > 0.
+ */
+export function resolveProjectionPace(
+  actualPacePerMonth: number | null,
+  monthlyIncome: number | null,
+  monthlyExpenses: number | null
+): ProjectionPaceResult {
+  if (actualPacePerMonth !== null) {
+    return {
+      amountPerMonth: actualPacePerMonth > 0 ? actualPacePerMonth : null,
+      source: "actual"
+    };
+  }
+  if (monthlyIncome !== null && monthlyExpenses !== null) {
+    const surplus = monthlyIncome - monthlyExpenses;
+    if (surplus > 0) {
+      return { amountPerMonth: surplus, source: "estimated" };
+    }
+  }
+  return { amountPerMonth: null, source: "none" };
+}
+
 export function reachedGoalStatus(reachedDate: string, targetDate?: string): { kind: "ahead" | "behind" | "on-track" | "muted"; months: number; label: string } {
   if (!targetDate) {
     return { kind: "ahead", months: 0, label: "Reached" };
