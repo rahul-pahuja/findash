@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppHeader, type NotificationItem } from "./components/AppHeader";
+import { MobileDataSheet } from "./components/MobileDataSheet";
 import { Dashboard } from "./components/Dashboard";
 import { DataEntryModal } from "./components/DataEntryModal";
 import { OnboardingFlow } from "./components/OnboardingFlow";
@@ -102,6 +103,8 @@ export default function App() {
   const [dashboardRange, setDashboardRange] = useState<RangeKey>("1Y");
   const [importPreview, setImportPreview] = useState<{ dataset: Dataset; fileName: string } | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [dataSheetOpen, setDataSheetOpen] = useState(false);
+  const [wipeConfirmOpen, setWipeConfirmOpen] = useState(false);
 
   const xirrRequestRef = useRef(0);
   const saveTimerRef = useRef<number | undefined>();
@@ -237,7 +240,7 @@ export default function App() {
 
   // Keep local derived response updated immediately on edits.
   useEffect(() => {
-    if (!hasWorkspace || !dataset.snapshots.length) return;
+    if (!hasWorkspace) return;
     setResponse(buildLocalDataResponse(dataset, "ALL", {
       fileExists: true,
       fileUpdated: lastSavedAt,
@@ -711,7 +714,34 @@ export default function App() {
           onImport={() => document.getElementById("system-file-input")?.click()}
           demoLoading={demoLoading}
         />
-        {banner ? <StatusBanner kind={banner.kind} message={banner.message} onDismiss={() => setBanner(null)} /> : null}
+        <MobileDataSheet
+      open={dataSheetOpen}
+      onClose={() => setDataSheetOpen(false)}
+      statusText={statusText}
+      isDirty={isDirty}
+      savedAt={lastSavedAt}
+      onSave={() => void handleSaveNow()}
+      onReload={() => void handleLoad()}
+      onImport={() => document.getElementById("system-file-input")?.click()}
+      onExport={exportDataset}
+      onClearAll={() => setWipeConfirmOpen(true)}
+    />
+
+    <AlertModal
+      open={wipeConfirmOpen}
+      title="Delete all FinDash data from this browser?"
+      description="This permanently erases your workspace, safety backups, and preferences from IndexedDB on this device. Export a JSON backup first if you want to keep a copy."
+      actionLabel="Delete everything"
+      cancelLabel="Cancel"
+      variant="danger"
+      onCancel={() => setWipeConfirmOpen(false)}
+      onAction={() => {
+        setWipeConfirmOpen(false);
+        void handleClearAllData();
+      }}
+    />
+
+    {banner ? <StatusBanner kind={banner.kind} message={banner.message} onDismiss={() => setBanner(null)} /> : null}
         {importModal}
       </>
     );
@@ -745,6 +775,11 @@ export default function App() {
         onPeriodChange={(next) => setPeriod(next)}
         isDemo={isDemo}
         onClearDemo={() => setClearDemoConfirmOpen(true)}
+        onOpenDataSheet={() => setDataSheetOpen(true)}
+        onOpenSettings={() => navigate("/settings")}
+        isDirty={isDirty}
+        themeMode={themeMode}
+        onToggleTheme={() => updateDataset((current) => ({ ...current, preferences: { ...current.preferences, appearance: themeMode === "dark" ? "light" : "dark" } }))}
       />
       <main className="page-main">
         {!response ? <div className="page-empty-state"><h2>Preparing your dashboard</h2><p>Loading your latest snapshot.</p></div> : null}
@@ -761,12 +796,39 @@ export default function App() {
           <div className="history-table-toolbar"><div><h2>{historyFilter === "big-moves" ? "Top 5 moves" : historyFilter === "notes" ? "Snapshots with notes" : "All snapshots"}</h2><p>{historyFilter === "big-moves" ? "Ranked by absolute percentage change from the previous snapshot." : "Change and return use the immediately prior saved snapshot."}</p></div><span>{filteredSnapshots.length} records</span></div>
           <TableView entries={filteredSnapshots} allEntries={entries} masked={isPrivateMode} sortBy={snapshotSort} sortDirection={snapshotSortDirection} onEdit={editSnapshot} />
         </div> : null}
-        {route.page.startsWith("analytics") ? <Suspense fallback={<div className="page-loading">Loading analytics…</div>}><AnalyticsDashboard response={response} returns={xirrData} returnsLoading={xirrLoading} masked={isPrivateMode} themeMode={themeMode} period={period} section={route.page === "analytics-overview" ? "overview" : "investments"} onSectionChange={(section) => navigate(`/analytics/${section}`)} /></Suspense> : null}
+        {route.page.startsWith("analytics") ? <Suspense fallback={<div className="page-loading">Loading analytics…</div>}><AnalyticsDashboard response={response} returns={xirrData} returnsLoading={xirrLoading} masked={isPrivateMode} themeMode={themeMode} period={period} onPeriodChange={setPeriod} section={route.page === "analytics-overview" ? "overview" : "investments"} onSectionChange={(section) => navigate(`/analytics/${section}`)} /></Suspense> : null}
         {route.page === "plan" ? <Suspense fallback={<div className="page-loading">Loading plan…</div>}><PlanPage dataset={dataset} masked={isPrivateMode} overallReturn={currentOverallReturn} overallReturnLoading={routePath === "/plan" && xirrLoading} onChange={(next) => updateDataset(() => next)} onOpenSnapshots={() => navigate("/snapshots")} onOpenSettings={() => navigate("/settings")} /></Suspense> : null}
         {route.page === "settings" ? <Suspense fallback={<div className="page-loading">Loading settings…</div>}><SettingsPage dataset={dataset} onChange={(next) => updateDataset(() => next)} onSave={() => void handleSaveNow()} onReload={() => void handleLoad()} onImport={() => document.getElementById("system-file-input")?.click()} onExport={exportDataset} onReplayTour={startTour} onClearAll={() => void handleClearAllData()} statusText={statusText} isDirty={isDirty} fileUpdated={lastSavedAt} lastExportedAt={backupMeta.lastExportedAt} privateMode={isPrivateMode} onTogglePrivate={togglePrivateMode} /></Suspense> : null}
         {route.page === "not-found" ? <div className="page-empty-state"><h2>We couldn&apos;t find that page.</h2><button className="primary-action" type="button" onClick={() => navigate("/")}>Go to dashboard</button></div> : null}
       </main>
     </div>
+
+    <MobileDataSheet
+      open={dataSheetOpen}
+      onClose={() => setDataSheetOpen(false)}
+      statusText={statusText}
+      isDirty={isDirty}
+      savedAt={lastSavedAt}
+      onSave={() => void handleSaveNow()}
+      onReload={() => void handleLoad()}
+      onImport={() => document.getElementById("system-file-input")?.click()}
+      onExport={exportDataset}
+      onClearAll={() => setWipeConfirmOpen(true)}
+    />
+
+    <AlertModal
+      open={wipeConfirmOpen}
+      title="Delete all FinDash data from this browser?"
+      description="This permanently erases your workspace, safety backups, and preferences from IndexedDB on this device. Export a JSON backup first if you want to keep a copy."
+      actionLabel="Delete everything"
+      cancelLabel="Cancel"
+      variant="danger"
+      onCancel={() => setWipeConfirmOpen(false)}
+      onAction={() => {
+        setWipeConfirmOpen(false);
+        void handleClearAllData();
+      }}
+    />
 
     {banner ? <StatusBanner kind={banner.kind} message={banner.message} onDismiss={() => setBanner(null)} /> : null}
 

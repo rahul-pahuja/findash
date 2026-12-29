@@ -94,8 +94,8 @@ export function Sidebar({ page, navigate, onAdd, privateMode, onTogglePrivate, t
     </aside>
     <nav className="mobile-navigation" aria-label="Primary navigation">
       {[pages[0], pages[1]].map((item) => <button key={item.path} className={`mobile-nav-link${active(item.pages) ? " is-active" : ""}`} type="button" aria-label={item.label} aria-current={active(item.pages) ? "page" : undefined} onClick={() => navigate(item.path)}><NavIcon name={item.icon} /><small>{item.label}</small></button>)}
-      <button className="mobile-nav-add" type="button" onClick={onAdd} aria-label="Add snapshot"><span aria-hidden="true">＋</span><small>Add</small></button>
-      {[pages[2], pages[3]].map((item) => <button key={item.path} className={`mobile-nav-link${active(item.pages) ? " is-active" : ""}`} type="button" aria-label={item.label} aria-current={active(item.pages) ? "page" : undefined} onClick={() => navigate(item.path)}><NavIcon name={item.icon} /><small>{item.label}</small></button>)}
+      <button className="mobile-nav-add" type="button" data-tour="mobile-add" onClick={onAdd} aria-label="Add snapshot"><span aria-hidden="true">＋</span><small>Add</small></button>
+      {[pages[2], pages[3]].map((item) => <button key={item.path} className={`mobile-nav-link${active(item.pages) ? " is-active" : ""}`} type="button" data-tour={item.icon === "analytics" ? "mobile-nav-analytics" : item.icon === "plan" ? "mobile-nav-plan" : undefined} aria-label={item.label} aria-current={active(item.pages) ? "page" : undefined} onClick={() => navigate(item.path)}><NavIcon name={item.icon} /><small>{item.label}</small></button>)}
     </nav>
   </>;
 }

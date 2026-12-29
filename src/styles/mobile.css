@@ -1,0 +1,2757 @@
+/* ==========================================================================
+   Mobile Apple-Style Redesign (<= 760px)
+   Matches reference: docs/Wealth Snapshot Apple-style redesign-selection.pdf
+   Desktop layout (> 760px) remains untouched.
+   ========================================================================== */
+
+/* Hide mobile-only controls on desktop */
+.mobile-header-action,
+.mobile-period-control,
+.mobile-goal-add-btn,
+.goal-tile-mobile-summary {
+  display: none;
+}
+
+.desktop-period-control {
+  display: block;
+}
+
+/* Mobile Data & App Sheet (works whenever triggered) */
+.mobile-data-sheet-backdrop {
+  align-items: flex-end;
+  padding: 0;
+}
+
+.mobile-data-sheet {
+  width: 100%;
+  max-height: 90dvh;
+  overflow-y: auto;
+  padding: 10px 16px max(24px, env(safe-area-inset-bottom));
+  border-radius: 28px 28px 0 0;
+  border: 0;
+  background: var(--canvas);
+  box-shadow: 0 -12px 40px rgba(17, 17, 17, 0.14);
+  animation: appleSheetUp 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mobile-sheet-grab-handle {
+  width: 38px;
+  height: 4px;
+  margin: 0 auto 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink-muted) 42%, transparent);
+}
+
+.mobile-data-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 0 2px;
+}
+
+.mobile-data-sheet-header h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+
+.mobile-sheet-done-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--muted-surface);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mobile-data-group {
+  margin: 0 0 14px;
+  border-radius: 18px;
+  background: var(--surface-raised);
+  border: 0;
+  overflow: hidden;
+}
+
+.mobile-data-row-btn {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mobile-data-row-btn:active {
+  background: var(--muted-surface);
+}
+
+.mobile-data-status {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.mobile-data-status.is-saved {
+  color: var(--positive);
+}
+
+.mobile-data-status.is-dirty {
+  color: #b45309;
+}
+
+.mobile-data-chevron {
+  font-size: 18px;
+  color: var(--ink-muted);
+  line-height: 1;
+}
+
+/* Main mobile overrides */
+@media (max-width: 760px) {
+  .desktop-period-control {
+    display: none;
+  }
+
+  .mobile-header-action {
+    display: grid;
+  }
+
+  .mobile-period-control {
+    display: block;
+    flex: none;
+  }
+
+  /* ---- Shell & Page Container ---- */
+  .page-main {
+    width: 100%;
+    max-width: 100%;
+    padding: 8px 16px calc(98px + env(safe-area-inset-bottom));
+  }
+
+  /* ---- Mobile Header (Pages 2, 3, 4) ---- */
+  .page-toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: auto;
+    padding: max(14px, env(safe-area-inset-top)) 16px 10px;
+    background: color-mix(in srgb, var(--canvas) 94%, transparent);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border-bottom: 0;
+  }
+
+  .page-toolbar-title {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .page-toolbar-heading-row {
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .page-toolbar-title h1 {
+    margin: 0;
+    font-size: 25px;
+    font-weight: 720;
+    letter-spacing: -0.03em;
+    line-height: 1.08;
+    color: var(--ink);
+  }
+
+  .page-toolbar-title p {
+    display: none;
+  }
+
+  .toolbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+  }
+
+  .toolbar-icon-button {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--muted-surface);
+    color: var(--ink);
+  }
+
+  .toolbar-icon-button svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .mobile-save-dot {
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    border: 1.5px solid var(--muted-surface);
+  }
+
+  .mobile-save-dot.is-saved {
+    background: var(--positive);
+  }
+
+  .mobile-save-dot.is-dirty {
+    background: #d97706;
+  }
+
+  .notification-dot {
+    top: 7px;
+    right: 7px;
+    width: 8px;
+    height: 8px;
+    border-color: var(--muted-surface);
+  }
+
+  .header-add-button {
+    display: none;
+  }
+
+  /* ---- Bottom Navigation Bar with Raised Blue + Button ---- */
+  .mobile-navigation {
+    position: fixed;
+    z-index: 45;
+    inset: auto 0 0;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    align-items: end;
+    min-height: calc(64px + env(safe-area-inset-bottom));
+    padding: 6px 6px max(8px, env(safe-area-inset-bottom));
+    border-top: 1px solid color-mix(in srgb, var(--rule) 85%, transparent);
+    background: color-mix(in srgb, var(--canvas) 95%, transparent);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+  }
+
+  .mobile-nav-link,
+  .mobile-nav-add {
+    display: grid;
+    min-width: 0;
+    justify-items: center;
+    align-content: center;
+    gap: 4px;
+    padding: 4px 0 2px;
+    border: 0;
+    background: transparent;
+    color: var(--ink-muted);
+    cursor: pointer;
+  }
+
+  .mobile-nav-link > svg {
+    width: 21px;
+    height: 21px;
+    stroke-width: 1.75;
+  }
+
+  .mobile-nav-link small,
+  .mobile-nav-add small {
+    font-size: 10px;
+    font-weight: 550;
+    line-height: 1;
+    letter-spacing: -0.01em;
+  }
+
+  .mobile-nav-link.is-active {
+    color: var(--action);
+  }
+
+  .mobile-nav-link.is-active small {
+    font-weight: 700;
+  }
+
+  .mobile-nav-add {
+    position: relative;
+    padding-top: 0;
+  }
+
+  .mobile-nav-add > span {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    margin-top: -22px;
+    border-radius: 50%;
+    background: var(--action);
+    color: #fff;
+    font-size: 26px;
+    font-weight: 300;
+    line-height: 1;
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--action) 38%, transparent);
+    border: 3px solid var(--canvas);
+  }
+
+  .dark .mobile-nav-add > span {
+    color: #101115;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  }
+
+  /* ---- Dashboard (Page 3, Screen 1) ---- */
+  .dashboard-page {
+    display: grid;
+    gap: 14px;
+  }
+
+  .dashboard-hero-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .dashboard-hero-copy {
+    padding: 4px 2px 0;
+  }
+
+  .dashboard-hero-copy .section-eyebrow {
+    margin: 0 0 6px;
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: 0.06em;
+    color: var(--ink-muted);
+  }
+
+  .net-worth-hero {
+    font-size: clamp(46px, 13.5vw, 56px);
+    font-weight: 760;
+    letter-spacing: -0.04em;
+    line-height: 0.98;
+  }
+
+  .hero-change {
+    margin: 8px 0 0;
+    font-size: 14px;
+    gap: 4px;
+  }
+
+  .hero-change strong {
+    font-size: 14px;
+    font-weight: 680;
+  }
+
+  .peak-pill {
+    display: none;
+  }
+
+  .hero-note {
+    margin: 4px 0 0;
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--ink-muted);
+  }
+
+  /* Compact yellow Goal Card */
+  .goal-tile {
+    min-height: 0;
+    padding: 15px 16px;
+    border-radius: 20px;
+    cursor: pointer;
+    box-shadow: none;
+  }
+
+  .goal-tile-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  .goal-tile-eyebrow {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    text-transform: none;
+  }
+
+  .goal-tile-pill {
+    flex: none;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 650;
+    background: rgba(17, 17, 17, 0.12);
+    color: #15140f;
+  }
+
+  .dark .goal-tile-pill {
+    background: rgba(255, 255, 255, 0.16);
+    color: var(--ink);
+  }
+
+  .goal-tile-amount,
+  .goal-progress-labels,
+  .goal-tile-line,
+  .goal-edit-link {
+    display: none;
+  }
+
+  .goal-progress-track {
+    height: 7px;
+    border-radius: 999px;
+    background: rgba(17, 17, 17, 0.14);
+  }
+
+  .goal-tile-mobile-summary {
+    display: block;
+    margin: 9px 0 0;
+    font-size: 12px;
+    font-weight: 550;
+    color: rgba(21, 20, 15, 0.85);
+    line-height: 1.35;
+  }
+
+  .dark .goal-tile-mobile-summary {
+    color: var(--ink-soft);
+  }
+
+  .goal-tile.is-empty {
+    min-height: 0;
+    padding: 16px;
+  }
+
+  .goal-tile.is-empty h2 {
+    font-size: 18px;
+    margin-top: 4px;
+  }
+
+  /* 2x2 White Metric Cards */
+  .metric-strip {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .metric-strip-item {
+    padding: 14px 15px;
+    border-top: 0;
+    border-radius: 18px;
+    background: var(--surface-raised);
+  }
+
+  .metric-strip-item p {
+    min-height: 0;
+    margin: 0 0 6px;
+    font-size: 10.5px;
+    font-weight: 650;
+    letter-spacing: 0.05em;
+    color: var(--ink-muted);
+  }
+
+  .metric-strip-item strong {
+    font-size: 21px;
+    font-weight: 720;
+    letter-spacing: -0.025em;
+    line-height: 1.1;
+  }
+
+  .metric-strip-item > span {
+    display: none;
+  }
+
+  /* Wealth progression & Allocation White Cards */
+  .dashboard-visual-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .chart-panel {
+    padding: 16px;
+    border-top: 0;
+    border-radius: 20px;
+    background: var(--surface-raised);
+  }
+
+  .chart-panel-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .chart-panel-heading h2 {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+  }
+
+  .chart-panel-heading p {
+    display: none;
+  }
+
+  .chart-range-control {
+    padding: 2px;
+    gap: 2px;
+  }
+
+  .chart-range-control > button {
+    min-height: 28px;
+    min-width: 34px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+
+  .progression-legend {
+    display: none;
+  }
+
+  .wealth-chart {
+    height: 170px;
+    margin-top: 12px;
+  }
+
+  .allocation-panel {
+    padding: 16px;
+  }
+
+  .allocation-stacked-bar {
+    height: 12px;
+    margin: 12px 0;
+  }
+
+  .allocation-data-row {
+    min-height: 40px;
+    border-bottom-color: color-mix(in srgb, var(--rule) 65%, transparent);
+  }
+
+  /* Recent snapshots on dashboard as white rounded card */
+  .recent-snapshots {
+    padding-top: 6px;
+    border-top: 0;
+  }
+
+  .section-heading-row {
+    align-items: center;
+    margin-bottom: 10px;
+  }
+
+  .section-heading-row h2 {
+    font-size: 18px;
+    font-weight: 700;
+  }
+
+  .section-heading-row > div > p {
+    display: none;
+  }
+
+  /* ---- Snapshots (Page 3, Screen 2) ---- */
+  .history-page {
+    display: grid;
+    gap: 12px;
+  }
+
+  .snapshot-controls-row {
+    display: grid;
+    gap: 8px;
+  }
+
+  .history-page .snapshot-filters {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    width: 100%;
+    padding: 3px;
+    background: var(--muted-surface);
+  }
+
+  .snapshot-filters button {
+    min-height: 36px;
+    padding: 0 10px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .snapshot-sort-control {
+    display: none;
+  }
+
+  .gap-callout {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 48px;
+    padding: 10px 14px;
+    border-radius: 14px;
+    font-size: 13px;
+  }
+
+  .gap-callout strong {
+    font-weight: 650;
+    margin-right: 0;
+  }
+
+  .gap-callout button {
+    min-height: 32px;
+    padding: 0 12px;
+    font-size: 12px;
+    border-radius: 999px;
+  }
+
+  .history-table-toolbar {
+    display: none;
+  }
+
+  /* Transform desktop table into Apple inset grouped white card list */
+  .snapshot-table-wrap {
+    border-radius: 20px;
+    background: var(--surface-raised);
+    overflow: hidden;
+  }
+
+  .snapshot-table-scroll {
+    overflow-x: visible;
+  }
+
+  .snapshot-table,
+  .snapshot-table-wrap.is-compact .snapshot-table {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .snapshot-table thead {
+    display: none;
+  }
+
+  .snapshot-table tbody {
+    display: block;
+  }
+
+  .snapshot-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "date nw"
+      "date chg";
+    align-items: center;
+    column-gap: 12px;
+    row-gap: 2px;
+    padding: 13px 16px;
+    border-bottom: 1px solid color-mix(in srgb, var(--rule) 70%, transparent);
+    cursor: pointer;
+  }
+
+  .snapshot-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .snapshot-table tbody tr:active {
+    background: var(--muted-surface);
+  }
+
+  .snapshot-table td {
+    display: block;
+    height: auto;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+  }
+
+  .snapshot-table td.snapshot-date-cell {
+    grid-area: date;
+    min-width: 0;
+    padding-left: 0 !important;
+  }
+
+  .snapshot-date {
+    display: block;
+    font-size: 14.5px;
+    font-weight: 680;
+    letter-spacing: -0.015em;
+    color: var(--ink);
+  }
+
+  .snapshot-note {
+    max-width: 100%;
+    margin-top: 2px;
+    font-size: 12.5px;
+    color: var(--ink-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .snapshot-table td.net-worth-cell {
+    grid-area: nw;
+    text-align: right;
+    font-size: 14.5px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .snapshot-table td.change-cell {
+    grid-area: chg;
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .snapshot-table td.change-cell strong {
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .snapshot-table td.change-cell small,
+  .snapshot-table td.snapshot-secondary-col,
+  .snapshot-table td.snapshot-actions,
+  .mobile-label {
+    display: none;
+  }
+
+  .snapshot-pagination {
+    padding: 12px 16px;
+    border-top: 1px solid color-mix(in srgb, var(--rule) 70%, transparent);
+    font-size: 12px;
+  }
+
+  /* ---- Analytics (Page 3, Screens 3 & 4) ---- */
+  .analytics-page {
+    display: grid;
+    gap: 14px;
+  }
+
+  .analytics-controls-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .analytics-tabs {
+    position: static;
+    display: inline-grid;
+    grid-template-columns: repeat(2, auto);
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--muted-surface);
+  }
+
+  .analytics-tabs > button {
+    min-width: 0;
+    min-height: 34px;
+    padding: 0 14px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .apple-period-trigger-btn {
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: var(--surface-raised);
+    border: 1px solid color-mix(in srgb, var(--rule) 75%, transparent);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .analytics-hero {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .analytics-hero-copy .micro-label {
+    display: none;
+  }
+
+  .analytics-net-worth-value {
+    font-size: 38px;
+    font-weight: 760;
+    letter-spacing: -0.035em;
+  }
+
+  .analytics-change {
+    margin-top: 4px;
+    font-size: 13px;
+  }
+
+  .analytics-period-stats {
+    display: none;
+  }
+
+  .analytics-period-chart {
+    height: 180px;
+  }
+
+  .analytics-attribution {
+    padding: 13px 15px;
+    border-radius: 16px;
+    background: var(--attention);
+    color: #15140f;
+  }
+
+  .dark .analytics-attribution {
+    color: var(--ink);
+  }
+
+  .analytics-attribution .section-eyebrow {
+    display: none;
+  }
+
+  .analytics-attribution p {
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
+  .analytics-two-column {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .ruled-panel {
+    padding: 16px;
+    border-top: 0;
+    border-radius: 20px;
+    background: var(--surface-raised);
+  }
+
+  .ruled-panel .section-heading h2 {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+  }
+
+  .ruled-panel .section-heading p {
+    display: none;
+  }
+
+  .movement-track {
+    height: 10px;
+    margin: 14px 0 10px;
+  }
+
+  .movement-row,
+  .liquidity-list > div {
+    min-height: 40px;
+    font-size: 13.5px;
+    border-bottom-color: color-mix(in srgb, var(--rule) 65%, transparent);
+  }
+
+  .movement-total,
+  .panel-footnote {
+    display: none;
+  }
+
+  .liquidity-total {
+    margin-top: 10px;
+    font-size: 28px;
+  }
+
+  /* Analytics · Investments (Page 3, Screen 4) */
+  .performance-panel {
+    padding: 0;
+    background: transparent;
+  }
+
+  .performance-heading {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 4px 2px 12px;
+    border-bottom: 0;
+  }
+
+  .performance-heading .section-heading {
+    display: none;
+  }
+
+  .performance-stats {
+    width: 100%;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+
+  .portfolio-xirr {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto auto;
+    align-items: baseline;
+    justify-items: start;
+    column-gap: 8px;
+  }
+
+  .portfolio-xirr span {
+    grid-column: 1 / -1;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    margin-bottom: 2px;
+  }
+
+  .portfolio-xirr strong {
+    font-size: 38px;
+    font-weight: 760;
+    letter-spacing: -0.035em;
+  }
+
+  .portfolio-xirr small {
+    justify-self: end;
+    font-size: 12.5px;
+    color: var(--ink-muted);
+  }
+
+  .return-rows {
+    padding: 4px 16px;
+    border-radius: 20px;
+    background: var(--surface-raised);
+  }
+
+  .return-row {
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "name val"
+      "bar bar";
+    gap: 8px 12px;
+    min-height: 0;
+    padding: 13px 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--rule) 65%, transparent);
+  }
+
+  .return-row:last-child {
+    border-bottom: 0;
+  }
+
+  .return-name {
+    grid-area: name;
+    display: block;
+  }
+
+  .return-name .asset-color-dot,
+  .return-name small {
+    display: none;
+  }
+
+  .return-name strong {
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .return-value {
+    grid-area: val;
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+  }
+
+  .return-value strong {
+    font-size: 14px;
+    font-weight: 700;
+  }
+
+  .return-value small {
+    margin-top: 0;
+    font-size: 11px;
+  }
+
+  .return-line {
+    grid-area: bar;
+    height: 6px;
+  }
+
+  .return-line-unavailable {
+    grid-area: bar;
+    display: none;
+  }
+
+  .asset-trends-panel {
+    padding: 0;
+    background: transparent;
+  }
+
+  .asset-trends-panel .section-heading {
+    display: none;
+  }
+
+  .asset-trend-grid,
+  .asset-trend-grid.is-extended {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 0;
+  }
+
+  .asset-trend-card {
+    padding: 12px 13px;
+    border-top: 0;
+    border-radius: 18px;
+    background: var(--surface-raised);
+  }
+
+  .asset-trend-heading {
+    display: block;
+  }
+
+  .asset-trend-heading .asset-color-dot {
+    display: none;
+  }
+
+  .asset-trend-heading h3 {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink-soft);
+  }
+
+  .asset-trend-heading > strong {
+    display: block;
+    margin-top: 2px;
+    font-size: 14.5px;
+    font-weight: 720;
+  }
+
+  .asset-trend-chart {
+    height: 68px;
+    margin-top: 6px;
+  }
+
+  .trend-data-details {
+    display: none;
+  }
+
+  /* ---- Plan (Page 4, Screens 1–3) ---- */
+  .plan-page {
+    display: grid;
+    gap: 16px;
+  }
+
+  .plan-goals-section {
+    padding: 0;
+    background: transparent;
+  }
+
+  .plan-goals-section .section-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+
+  .plan-goals-section .section-heading h2 {
+    font-size: 18px;
+    font-weight: 700;
+  }
+
+  .goals-heading-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .mobile-goal-add-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 32px;
+    padding: 0 13px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--muted-surface);
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 650;
+    cursor: pointer;
+  }
+
+  .goal-legend,
+  .goal-projection-footnote,
+  .goal-add-own-row {
+    display: none;
+  }
+
+  /* Transform desktop Goal Table into crisp white rounded goal cards */
+  .goal-table-wrap {
+    margin: 0;
+    overflow: visible;
+  }
+
+  .goal-table {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .goal-table thead {
+    display: none;
+  }
+
+  .goal-table tbody {
+    display: grid;
+    gap: 10px;
+  }
+
+  .goal-table tbody tr:not(.goal-reached-divider-row) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "name status"
+      "target progress"
+      "bar bar"
+      "meta meta";
+    align-items: center;
+    gap: 6px 10px;
+    padding: 15px 16px;
+    border-radius: 20px;
+    background: var(--surface-raised);
+  }
+
+  .goal-table tbody tr.goal-reached-divider-row {
+    display: block;
+    padding: 4px 2px 0;
+    background: transparent;
+  }
+
+  .goal-table tbody tr.goal-reached-divider-row td {
+    display: block;
+    padding: 0;
+    border: 0;
+  }
+
+  .goal-table td {
+    display: block;
+    padding: 0;
+    border: 0;
+  }
+
+  .goal-table td:nth-child(1) {
+    grid-area: name;
+  }
+
+  .goal-row-open strong {
+    font-size: 15px;
+    font-weight: 700;
+  }
+
+  .goal-row-open small {
+    display: none;
+  }
+
+  .goal-table td:nth-child(2) {
+    grid-area: target;
+    text-align: left;
+    font-size: 20px;
+    font-weight: 740;
+    letter-spacing: -0.02em;
+  }
+
+  .goal-table td:nth-child(3) {
+    display: contents;
+  }
+
+  .goal-table td:nth-child(3) .goal-progress-track {
+    grid-area: bar;
+    max-width: none;
+    height: 6px;
+    margin-top: 2px;
+  }
+
+  .goal-table td:nth-child(3) small {
+    grid-area: progress;
+    margin: 0;
+    text-align: right;
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+
+  .goal-table td:nth-child(4) {
+    grid-area: meta;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--ink-muted);
+    margin-top: 2px;
+  }
+
+  .goal-table td:nth-child(4) strong {
+    font-weight: 600;
+    color: var(--ink-soft);
+  }
+
+  .goal-table td:nth-child(4) small {
+    display: inline;
+    margin: 0;
+    font-size: 12px;
+  }
+
+  .goal-table td:nth-child(5) {
+    grid-area: status;
+    justify-self: end;
+  }
+
+  .goal-table td:nth-child(5) small,
+  .goal-table td:nth-child(5) .goal-status-action-link,
+  .goal-table td.is-chevron {
+    display: none;
+  }
+
+  .goal-status-chip {
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 650;
+  }
+
+  /* Your pace & Career & equity white grouped cards */
+  .plan-metrics {
+    padding: 0;
+    background: transparent;
+  }
+
+  .plan-metrics .section-heading {
+    margin-bottom: 10px;
+  }
+
+  .plan-metric-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0;
+    padding: 4px 16px;
+    border-radius: 20px;
+    background: var(--surface-raised);
+  }
+
+  .plan-metric-grid > article {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 4px 12px;
+    padding: 13px 0;
+    border-top: 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--rule) 65%, transparent);
+  }
+
+  .plan-metric-grid > article:last-child {
+    border-bottom: 0;
+  }
+
+  .plan-metric-grid > article span {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .plan-metric-grid > article strong {
+    font-size: 15px;
+    font-weight: 700;
+    text-align: right;
+  }
+
+  .plan-metric-grid > article p {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+
+  .plan-equity-section {
+    padding: 16px;
+    border-radius: 20px;
+    background: var(--surface-raised);
+  }
+
+  /* ---- Settings (Page 4, Screen 4) — iOS Inset Grouped White Cards ---- */
+  .settings-page {
+    display: grid;
+    gap: 22px;
+    margin-top: 0;
+  }
+
+  .settings-page .settings-section {
+    display: grid;
+    gap: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .settings-section-heading {
+    margin: 0 0 8px 6px;
+  }
+
+  .settings-section-heading h2 {
+    font-size: 11.5px;
+    font-weight: 650;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+  }
+
+  .settings-section-heading p {
+    display: none;
+  }
+
+  .settings-page .settings-section > .settings-row,
+  .settings-page .settings-section > .switch-row {
+    padding-inline: 16px;
+    background: var(--surface-raised);
+    border-bottom: 1px solid color-mix(in srgb, var(--rule) 70%, transparent);
+  }
+
+  /* First & last rows inside each settings section get rounded corners */
+  .settings-page .settings-section > :nth-child(2) {
+    border-top-left-radius: 18px;
+    border-top-right-radius: 18px;
+  }
+
+  .settings-page .settings-section > :last-child:not(.settings-data-actions):not(.settings-data-hint),
+  .settings-page .settings-data-section > .settings-row:has(+ .settings-data-hint) {
+    border-bottom-left-radius: 18px;
+    border-bottom-right-radius: 18px;
+    border-bottom: 0;
+  }
+
+  .settings-data-hint {
+    display: none;
+  }
+
+  .settings-data-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .settings-data-actions > button {
+    min-height: 44px;
+    border-radius: 14px;
+    justify-content: center;
+  }
+
+  .settings-data-actions .settings-danger-btn {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ==========================================================================
+   Mobile Onboarding Flow (Page 1 of Reference PDF)
+   ========================================================================== */
+.mob-ob-shell {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: max(18px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom));
+  background: var(--canvas);
+  color: var(--ink);
+}
+
+.mob-ob-progress {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 5px;
+  margin-bottom: 24px;
+}
+
+.mob-ob-progress-seg {
+  height: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 14%, transparent);
+  transition: background-color 0.2s ease;
+}
+
+.mob-ob-progress-seg.is-filled {
+  background: var(--ink);
+}
+
+.mob-ob-screen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.mob-ob-welcome-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-bottom: 24px;
+}
+
+.mob-ob-logo {
+  position: relative;
+  display: inline-block;
+  width: 52px;
+  height: 38px;
+  margin-bottom: 22px;
+}
+
+.mob-ob-logo i {
+  position: absolute;
+  top: 3px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+}
+
+.mob-ob-logo i:first-child {
+  left: 0;
+  background: var(--ink);
+}
+
+.mob-ob-logo i:last-child {
+  right: 0;
+  background: var(--action);
+  mix-blend-mode: multiply;
+}
+
+.dark .mob-ob-logo i:last-child {
+  mix-blend-mode: screen;
+}
+
+.mob-ob-body {
+  flex: 1;
+}
+
+.mob-ob-title {
+  margin: 0 0 8px;
+  font-size: 26px;
+  font-weight: 740;
+  letter-spacing: -0.03em;
+  line-height: 1.12;
+  color: var(--ink);
+}
+
+.mob-ob-title.is-welcome {
+  font-size: 30px;
+  letter-spacing: -0.035em;
+  margin-bottom: 18px;
+}
+
+.mob-ob-sub {
+  margin: 0 0 22px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+
+.mob-ob-checklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+  font-size: 14.5px;
+  color: var(--ink-soft);
+}
+
+.mob-ob-checklist li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mob-ob-checklist li span {
+  color: var(--action);
+  font-weight: 700;
+}
+
+.mob-ob-text-input {
+  width: 100%;
+  height: 50px;
+  padding: 0 16px;
+  border-radius: 14px;
+  border: 1.5px solid var(--action);
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 500;
+  outline: none;
+}
+
+.mob-ob-text-input::placeholder {
+  color: var(--ink-muted);
+}
+
+.mob-ob-networth {
+  margin-bottom: 16px;
+}
+
+.mob-ob-eyebrow {
+  display: block;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  margin-bottom: 2px;
+}
+
+.mob-ob-networth strong {
+  font-size: 40px;
+  font-weight: 760;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+
+.mob-ob-rows-stack {
+  display: grid;
+  gap: 8px;
+}
+
+.mob-ob-amount-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 50px;
+  padding: 0 16px;
+  border-radius: 14px;
+  background: var(--surface-raised);
+}
+
+.mob-ob-amount-row span {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.mob-ob-amount-row input {
+  width: 120px;
+  border: 0;
+  background: transparent;
+  text-align: right;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  outline: none;
+}
+
+.mob-ob-amount-row input::placeholder {
+  color: var(--ink-muted);
+}
+
+.mob-ob-inline-link {
+  margin-top: 12px;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--action);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mob-ob-group {
+  border-radius: 18px;
+  background: var(--surface-raised);
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+
+.mob-ob-group-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 70%, transparent);
+  font-size: 15px;
+}
+
+.mob-ob-group-row:last-child {
+  border-bottom: 0;
+}
+
+.mob-ob-group-row span {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.mob-ob-group-row strong {
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.mob-ob-group-row input[type="text"] {
+  width: 140px;
+  border: 0;
+  background: transparent;
+  text-align: right;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  outline: none;
+}
+
+.mob-ob-group-row input[type="text"]::placeholder {
+  color: var(--ink-muted);
+}
+
+.mob-ob-date-row {
+  cursor: pointer;
+}
+
+.mob-ob-date-value {
+  color: var(--ink-muted) !important;
+  font-size: 15px;
+  font-weight: 500 !important;
+}
+
+.mob-ob-native-date {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.mob-ob-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.mob-ob-chip {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mob-ob-chip.is-selected {
+  background: var(--ink);
+  color: var(--canvas);
+}
+
+.mob-ob-switch-group {
+  padding: 0 16px;
+}
+
+.mob-ob-switch-group .switch-row {
+  min-height: 54px;
+  padding: 0;
+  border-bottom: 0;
+}
+
+.mob-ob-footer {
+  display: grid;
+  gap: 10px;
+  padding-top: 8px;
+}
+
+.mob-ob-btn-primary,
+.mob-ob-btn-muted {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 50px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 15.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.mob-ob-btn-primary {
+  background: var(--action);
+  color: #fff;
+}
+
+.dark .mob-ob-btn-primary {
+  color: #101115;
+}
+
+.mob-ob-btn-muted {
+  background: var(--muted-surface);
+  color: var(--ink-soft);
+}
+
+.mob-ob-btn-skip {
+  width: 100%;
+  min-height: 38px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 14.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* ==========================================================================
+   Tour Spotlight Fix & Mobile Card Polish (Page 2 of Reference PDF)
+   ========================================================================== */
+.tour-scrim.has-spotlight {
+  background: transparent;
+}
+
+.tour-overlay.is-mobile-tour .tour-spotlight {
+  box-shadow:
+    0 0 0 9999px rgba(17, 17, 17, 0.56),
+    0 0 0 2px rgba(255, 255, 255, 0.9);
+  transition: top 0.22s ease, left 0.22s ease, width 0.22s ease, height 0.22s ease, border-radius 0.22s ease;
+}
+
+.tour-overlay.is-mobile-tour .tour-card {
+  padding: 18px 20px;
+  border-radius: 20px;
+  border: 0;
+  background: var(--surface-raised);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.24);
+}
+
+.tour-overlay.is-mobile-tour .tour-card-top {
+  margin-bottom: 6px;
+}
+
+.tour-overlay.is-mobile-tour .tour-step-count {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.tour-overlay.is-mobile-tour .tour-card h3 {
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 720;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.tour-overlay.is-mobile-tour .tour-card p {
+  margin: 0 0 16px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+.tour-overlay.is-mobile-tour .tour-card-footer {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.tour-overlay.is-mobile-tour .tour-skip-link {
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.tour-overlay.is-mobile-tour .primary-action {
+  min-height: 40px;
+  padding: 0 22px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+/* ==========================================================================
+   Mobile Polish Fixes (Snapshots specificity, Notification popover,
+   Plan Career/Assumptions, Snapshot Editor Bottom Sheet)
+   ========================================================================== */
+@media (max-width: 760px) {
+  /* 1. Notification Popover — full-width floating card, never clipped */
+  .header-popover.notification-popover {
+    position: fixed;
+    top: calc(env(safe-area-inset-top) + 64px);
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: none;
+    border-radius: 20px;
+    z-index: 90;
+    box-shadow: 0 20px 56px rgba(0, 0, 0, 0.22);
+    border: 1px solid color-mix(in srgb, var(--rule) 75%, transparent);
+  }
+
+  .header-popover.notification-popover .popover-heading {
+    padding-bottom: 12px;
+  }
+
+  .header-popover.notification-popover .popover-heading h2 {
+    font-size: 18px;
+  }
+
+  /* 2. Snapshots Table — beat index.css @media (max-width: 560px) specificity */
+  .snapshot-table-wrap .snapshot-table tbody {
+    display: block;
+    gap: 0;
+  }
+
+  .snapshot-table-wrap .snapshot-table tbody tr {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "date nw"
+      "date chg";
+    align-items: center;
+    column-gap: 12px;
+    row-gap: 2px;
+    padding: 14px 16px;
+    border: 0 !important;
+    border-bottom: 1px solid color-mix(in srgb, var(--rule) 70%, transparent) !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+  }
+
+  .snapshot-table-wrap .snapshot-table tbody tr:last-child {
+    border-bottom: 0 !important;
+  }
+
+  .snapshot-table-wrap .snapshot-table tbody tr:active {
+    background: var(--muted-surface) !important;
+  }
+
+  .snapshot-table-wrap .snapshot-table td {
+    display: block;
+    min-width: 0;
+    height: auto;
+    padding: 0 !important;
+    border: 0 !important;
+    white-space: normal;
+  }
+
+  .snapshot-table-wrap .snapshot-table .snapshot-date-cell {
+    grid-area: date;
+    grid-column: auto !important;
+    padding: 0 !important;
+    border-bottom: 0 !important;
+  }
+
+  .snapshot-table-wrap .snapshot-table .snapshot-date {
+    font-size: 15px;
+    font-weight: 680;
+    letter-spacing: -0.015em;
+    color: var(--ink);
+  }
+
+  .snapshot-table-wrap .snapshot-table .snapshot-note {
+    display: block;
+    margin-top: 2px;
+    font-size: 12.5px;
+    color: var(--ink-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .snapshot-table-wrap .snapshot-table td.net-worth-cell {
+    grid-area: nw;
+    text-align: right !important;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  .snapshot-table-wrap .snapshot-table td.change-cell {
+    grid-area: chg;
+    text-align: right !important;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .snapshot-table-wrap .snapshot-table td.change-cell strong {
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .snapshot-table-wrap .snapshot-table .mobile-label,
+  .snapshot-table-wrap .snapshot-table td.change-cell small,
+  .snapshot-table-wrap .snapshot-table td.snapshot-secondary-col,
+  .snapshot-table-wrap .snapshot-table td.snapshot-actions {
+    display: none !important;
+  }
+
+  .snapshot-pagination {
+    padding: 11px 16px;
+    font-size: 12px;
+    color: var(--ink-muted);
+    border-top: 1px solid color-mix(in srgb, var(--rule) 65%, transparent);
+  }
+
+  /* 3. Plan — Career & equity + Assumptions clean Apple cards */
+  .plan-equity-section {
+    padding: 16px;
+    border-radius: 20px;
+    background: var(--surface-raised);
+  }
+
+  .plan-equity-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .plan-equity-heading h2 {
+    font-size: 17px;
+    font-weight: 700;
+  }
+
+  .plan-equity-edit-link {
+    border: 0 !important;
+    border-bottom: 0 !important;
+    text-decoration: none !important;
+    color: var(--action) !important;
+    font-size: 13.5px !important;
+    font-weight: 600 !important;
+    padding: 2px 0;
+  }
+
+  .plan-sub-eyebrow {
+    margin: 14px 0 6px;
+    font-size: 10.5px;
+    font-weight: 650;
+    letter-spacing: 0.06em;
+  }
+
+  .plan-employers-list {
+    border-top: 0;
+  }
+
+  .plan-employer-row {
+    align-items: center;
+    padding: 10px 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--rule) 65%, transparent);
+  }
+
+  .plan-employer-row:last-child {
+    border-bottom: 0;
+    padding-bottom: 2px;
+  }
+
+  .plan-employer-comp strong {
+    font-size: 15px;
+    color: var(--ink-muted);
+  }
+
+  .plan-assumptions-section {
+    padding: 14px 16px 6px;
+    gap: 0;
+    border-radius: 20px;
+    background: var(--surface-raised);
+  }
+
+  .plan-assumptions-section .section-heading {
+    margin-bottom: 6px;
+  }
+
+  .plan-assumptions-section .section-heading h2 {
+    font-size: 17px;
+    font-weight: 700;
+  }
+
+  .plan-assumptions-section .assumption-disclosure {
+    border-top: 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--rule) 65%, transparent);
+  }
+
+  .plan-assumptions-section .assumption-disclosure:last-child,
+  .plan-assumptions-section .assumption-disclosure:last-of-type {
+    border-bottom: 0 !important;
+  }
+
+  .money-assumption-trigger {
+    min-height: 50px;
+    padding: 10px 0;
+    gap: 10px;
+  }
+
+  .money-assumption-trigger strong {
+    font-size: 14.5px;
+    font-weight: 550;
+  }
+
+  .money-assumption-trigger small {
+    font-size: 11.5px;
+    color: var(--ink-muted);
+    line-height: 1.3;
+  }
+
+  .money-assumption-trigger b {
+    font-size: 14.5px;
+    font-weight: 650;
+    color: var(--ink);
+  }
+
+  /* 4. Snapshot Editor Modal — true iOS bottom sheet (Page 5, Screen 1) */
+  .modal-backdrop:has(.snapshot-editor-dialog) {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .snapshot-dialog.snapshot-editor-dialog {
+    width: 100%;
+    max-width: 100%;
+    max-height: 94dvh;
+    border-radius: 28px 28px 0 0;
+    border: 0;
+    background: var(--canvas);
+    animation: appleSheetUp 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .snapshot-sheet-header {
+    min-height: 58px;
+    padding: 12px 16px 8px;
+    border-bottom: 0;
+    background: var(--canvas);
+  }
+
+  .snapshot-sheet-header h2 {
+    font-size: 17px;
+    font-weight: 700;
+  }
+
+  .snapshot-sheet-action {
+    min-height: 34px;
+    padding: 0 14px;
+    font-size: 13.5px;
+  }
+
+  .snapshot-dialog-body.snapshot-editor-body {
+    padding: 6px 16px max(28px, env(safe-area-inset-bottom));
+  }
+
+  .snapshot-net-worth {
+    padding: 4px 2px 12px;
+    gap: 2px;
+  }
+
+  .snapshot-net-worth-label {
+    font-size: 10.5px;
+  }
+
+  .snapshot-net-worth strong {
+    font-size: 38px;
+    font-weight: 760;
+    letter-spacing: -0.04em;
+  }
+
+  .snapshot-period-change {
+    margin-top: 4px;
+    padding: 0;
+    background: transparent;
+    font-size: 13px;
+  }
+
+  .snapshot-movement-summary {
+    font-size: 12px;
+    margin-top: 2px;
+  }
+
+  .snapshot-date-panel {
+    margin-bottom: 14px;
+  }
+
+  .snapshot-editor-section {
+    margin-top: 14px;
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .snapshot-editor-section-heading {
+    margin: 0 4px 6px;
+  }
+
+  .snapshot-editor-section-heading h3 {
+    font-size: 10.5px;
+    font-weight: 650;
+    letter-spacing: 0.06em;
+  }
+
+  .snapshot-editor-section-heading > strong {
+    font-size: 12.5px;
+    color: var(--ink-muted);
+  }
+
+  .snapshot-editor-section-heading p {
+    display: none;
+  }
+
+  .snapshot-balance-list.snapshot-form-surface,
+  .snapshot-investment-list.snapshot-form-surface {
+    padding: 0 16px;
+    border-radius: 18px;
+    background: var(--surface-raised);
+  }
+
+  .snapshot-balance-row {
+    grid-template-columns: minmax(0, 1fr) 130px;
+    min-height: 50px;
+    padding: 4px 0;
+    border-bottom-color: color-mix(in srgb, var(--rule) 65%, transparent);
+  }
+
+  .snapshot-balance-row > span {
+    font-size: 14.5px;
+    font-weight: 500;
+  }
+
+  .snapshot-balance-row input,
+  .snapshot-amount-input,
+  .snapshot-current-value {
+    font-size: 15.5px;
+    font-weight: 650;
+    min-height: 36px;
+  }
+
+  .snapshot-investment-row {
+    padding: 11px 0;
+    gap: 2px;
+    border-bottom-color: color-mix(in srgb, var(--rule) 65%, transparent);
+  }
+
+  .snapshot-investment-main,
+  .snapshot-investment-meta {
+    grid-template-columns: minmax(0, 1fr) 130px;
+    gap: 8px;
+  }
+
+  .snapshot-investment-main h4 {
+    font-size: 14.5px;
+    font-weight: 550;
+  }
+
+  .snapshot-invested-editable {
+    font-size: 11.5px;
+    color: var(--ink-muted);
+  }
+
+  .snapshot-invested-editable input {
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    min-height: 24px !important;
+    text-align: left !important;
+  }
+
+  .snapshot-investment-performance {
+    font-size: 11.5px;
+    margin: 0;
+    text-align: right;
+  }
+
+  .one-off-toggle,
+  .snapshot-note-toggle {
+    min-height: 48px;
+    padding: 0 16px;
+    border-radius: 16px;
+    border: 0;
+    background: var(--surface-raised);
+    color: var(--action);
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .snapshot-note-section {
+    margin-top: 12px;
+  }
+
+  .snapshot-note-hint {
+    display: none;
+  }
+
+  .snapshot-delete-trigger {
+    margin-top: 12px;
+    border-radius: 16px;
+    padding: 0 16px;
+    min-height: 48px;
+    background: var(--surface-raised);
+  }
+
+  .snapshot-carry-forward {
+    margin-top: 12px;
+    font-size: 11.5px;
+    text-align: center;
+  }
+}
+
+/* ==========================================================================
+   Additional Mobile Fixes: Add Goal Sheet, One-off divider, Save pill,
+   Latest Snapshots heading row
+   ========================================================================== */
+@media (max-width: 760px) {
+  /* Fix Save pill wrapping in New Snapshot sheet */
+  .snapshot-sheet-action {
+    white-space: nowrap;
+  }
+
+  /* Remove stray divider line under One-off cash events heading */
+  .one-off-section .snapshot-editor-section-heading {
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  /* Fix Latest snapshots heading row alignment on Dashboard */
+  .recent-snapshots .section-heading-row {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+
+  .recent-snapshots .section-heading-row h2 {
+    font-size: 17px;
+    font-weight: 700;
+  }
+
+  .recent-snapshots .section-heading-row .text-action {
+    white-space: nowrap;
+    padding: 0;
+    font-size: 13px;
+  }
+
+  /* Fix Add/Edit Goal Sheet (Page 5, Screen 2): no stray line above Name, white grouped card */
+  .apple-card-dialog {
+    background: var(--canvas);
+    padding: 12px 16px max(24px, env(safe-area-inset-bottom));
+  }
+
+  .apple-sheet-header {
+    border-bottom: 0 !important;
+    padding-bottom: 10px;
+    margin-bottom: 8px;
+  }
+
+  .apple-card-dialog .apple-list-group {
+    border-radius: 18px;
+    background: var(--surface-raised);
+    border: 0 !important;
+    border-top: 0 !important;
+    padding: 0 16px;
+    margin: 0 0 14px;
+    overflow: hidden;
+  }
+
+  .apple-card-dialog .apple-list-row {
+    border-top: 0 !important;
+    border-bottom: 1px solid color-mix(in srgb, var(--rule) 65%, transparent) !important;
+    padding-inline: 0;
+  }
+
+  .apple-card-dialog .apple-list-row:last-child {
+    border-bottom: 0 !important;
+  }
+
+  .apple-card-dialog .apple-sheet-submit,
+  .apple-card-dialog .apple-sheet-cancel {
+    white-space: nowrap;
+  }
+}
+
+/* ==========================================================================
+   Clean iOS Inset Grouped Settings Rows on Mobile (Page 4, Screen 4)
+   Hide verbose multi-line descriptions so rows stay crisp single-line.
+   ========================================================================== */
+@media (max-width: 760px) {
+  .settings-page .settings-row,
+  .settings-page .switch-row {
+    min-height: 50px;
+    padding: 12px 16px;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .settings-page .settings-row-copy strong,
+  .settings-page .switch-copy strong {
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1.25;
+  }
+
+  .settings-page .settings-row-copy small,
+  .settings-page .switch-copy small {
+    display: none;
+  }
+
+  .settings-page .settings-row-action {
+    font-size: 14.5px;
+    white-space: nowrap;
+  }
+
+  .settings-page .settings-readonly-value {
+    font-size: 14px;
+    white-space: nowrap;
+  }
+}
+
+/* Data sheet danger label & hide duplicate data buttons in mobile Settings */
+.mobile-data-danger {
+  color: var(--negative) !important;
+  font-weight: 600 !important;
+}
+
+@media (max-width: 760px) {
+  .settings-data-actions {
+    display: none !important;
+  }
+}
+
+.mob-ob-inline-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.mob-ob-inline-links .mob-ob-inline-link {
+  margin-top: 0;
+  font-size: 13.5px;
+}
+
+.mob-ob-row-btn {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mob-ob-invest-row {
+  padding: 0 16px;
+  border-radius: 14px;
+  background: var(--surface-raised);
+  display: grid;
+}
+
+.mob-ob-invest-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 50px;
+}
+
+.mob-ob-invest-main span {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.mob-ob-invest-main input {
+  width: 120px;
+  border: 0;
+  background: transparent;
+  text-align: right;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  outline: none;
+}
+
+.mob-ob-invest-main input::placeholder {
+  color: var(--ink-muted);
+}
+
+.mob-ob-invest-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  border-top: 1px solid color-mix(in srgb, var(--rule) 55%, transparent);
+  font-size: 12.5px;
+  color: var(--ink-muted);
+}
+
+.mob-ob-invest-sub input {
+  width: 120px;
+  border: 0;
+  background: transparent;
+  text-align: right;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-soft);
+  outline: none;
+}
+
+.mob-ob-invest-sub input::placeholder {
+  color: var(--ink-muted);
+  opacity: 0.7;
+}
+
+/* ==========================================================================
+   Bottom Sheet Flush Bottom Corners (All Modals on Mobile <= 760px)
+   + Plan "Career & equity" Alignment Fix
+   ========================================================================== */
+@media (max-width: 760px) {
+  .modal-backdrop:not(.datepicker-backdrop):not(.alertmodal-backdrop) {
+    align-items: flex-end !important;
+    padding: 0 !important;
+  }
+
+  .apple-card-dialog,
+  .snapshot-dialog,
+  .snapshot-editor-dialog,
+  .goal-dialog,
+  .money-history-dialog,
+  .money-history-dialog.goal-sheet,
+  .mobile-data-sheet,
+  .settings-modal-dialog {
+    width: 100% !important;
+    max-width: 100% !important;
+    border-radius: 28px 28px 0 0 !important;
+    border-bottom-left-radius: 0 !important;
+    border-bottom-right-radius: 0 !important;
+    border-bottom: 0 !important;
+    border-left: 0 !important;
+    border-right: 0 !important;
+  }
+
+  /* Career & equity: remove double-card padding so rows align flush with heading & Employers */
+  .plan-equity-section .plan-equity-heading {
+    margin-bottom: 8px;
+  }
+
+  .plan-equity-section .plan-equity-grid {
+    padding: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+  }
+
+  .plan-equity-section .plan-equity-grid > article:last-child {
+    border-bottom: 1px solid color-mix(in srgb, var(--rule) 65%, transparent);
+  }
+
+  .plan-equity-section .plan-sub-eyebrow {
+    margin-top: 16px;
+  }
+
+  .plan-equity-section .plan-employer-row {
+    grid-template-columns: minmax(0, 1.25fr) auto;
+    gap: 10px 12px;
+  }
+}
+
+/* ==========================================================================
+   Plan -> Career & Equity Mobile PDF Layout (Page 4, Screen 2)
+   ========================================================================== */
+.mobile-equity-layout {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .desktop-equity-layout {
+    display: none;
+  }
+
+  .mobile-equity-layout {
+    display: grid;
+    gap: 12px;
+  }
+
+  .plan-equity-section {
+    padding: 0 !important;
+    background: transparent !important;
+    border-radius: 0 !important;
+  }
+
+  .plan-equity-section .plan-equity-heading {
+    margin-bottom: 10px;
+    padding: 0 2px;
+  }
+
+  .plan-equity-section .plan-equity-heading h2 {
+    font-size: 18px;
+    font-weight: 700;
+  }
+
+  .mob-eq-card {
+    padding: 16px;
+    border-radius: 20px;
+    background: var(--surface-raised);
+  }
+
+  .mob-eq-eyebrow {
+    display: block;
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+    margin-bottom: 2px;
+  }
+
+  .mob-eq-hero {
+    display: block;
+    font-size: 36px;
+    font-weight: 760;
+    letter-spacing: -0.04em;
+    line-height: 1.05;
+    color: var(--ink);
+  }
+
+  .mob-eq-sub {
+    margin: 4px 0 0;
+    font-size: 12.5px;
+    color: var(--ink-muted);
+  }
+
+  .mob-eq-bars {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+    gap: 8px;
+    align-items: end;
+    margin-top: 16px;
+  }
+
+  .mob-eq-bar-col {
+    display: grid;
+    justify-items: center;
+    gap: 5px;
+  }
+
+  .mob-eq-bar-val {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  .mob-eq-bar {
+    display: block;
+    width: 100%;
+    border-radius: 8px;
+    background: var(--action);
+  }
+
+  .mob-eq-bar.is-tier-0 {
+    background: var(--action);
+  }
+
+  .mob-eq-bar.is-tier-1 {
+    background: color-mix(in srgb, var(--action) 55%, #fff);
+  }
+
+  .mob-eq-bar.is-tier-2 {
+    background: color-mix(in srgb, var(--action) 32%, #fff);
+  }
+
+  .dark .mob-eq-bar.is-tier-1 {
+    background: color-mix(in srgb, var(--action) 65%, #1b1c19);
+  }
+
+  .dark .mob-eq-bar.is-tier-2 {
+    background: color-mix(in srgb, var(--action) 40%, #1b1c19);
+  }
+
+  .mob-eq-bar-date {
+    font-size: 11px;
+    color: var(--ink-muted);
+  }
+
+  .mob-eq-footnote {
+    margin: 12px 0 0;
+    font-size: 11.5px;
+    color: var(--ink-muted);
+  }
+
+  .mob-eq-list {
+    padding: 0 16px;
+    overflow: hidden;
+  }
+
+  .mob-eq-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 58px;
+    padding: 12px 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--rule) 65%, transparent);
+  }
+
+  .mob-eq-row:last-child {
+    border-bottom: 0;
+  }
+
+  .mob-eq-row > div {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .mob-eq-row strong {
+    font-size: 14.5px;
+    font-weight: 620;
+    color: var(--ink);
+  }
+
+  .mob-eq-row small {
+    font-size: 12px;
+    color: var(--ink-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mob-eq-row > b {
+    flex: none;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  .mob-eq-row-btn {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+    border-bottom: 1px solid color-mix(in srgb, var(--rule) 65%, transparent);
+  }
+
+  .mob-eq-row-btn:last-child {
+    border-bottom: 0;
+  }
+
+  .mob-eq-row-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+  }
+
+  .mob-eq-current-pill {
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--positive) 14%, transparent);
+    color: var(--positive);
+    font-size: 11px;
+    font-weight: 650;
+  }
+
+  .mob-eq-chevron {
+    font-size: 18px;
+    color: var(--ink-muted);
+    line-height: 1;
+  }
+
+  .mob-eq-section-label {
+    display: block;
+    margin: 4px 0 8px 6px;
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+  }
+}
+
+/* ==========================================================================
+   Plan -> Assumptions: heading OUTSIDE white card (matches Goals / Your pace / Career & equity)
+   + Expected market return centered value
+   ========================================================================== */
+.expected-return-field {
+  justify-items: center;
+  text-align: center;
+}
+
+.expected-return-value {
+  justify-content: center;
+}
+
+.expected-return-input {
+  width: 150px !important;
+  text-align: center !important;
+}
+
+.expected-return-observed {
+  text-align: center;
+}
+
+@media (max-width: 760px) {
+  .plan-assumptions-section {
+    padding: 0 !important;
+    background: transparent !important;
+    border-radius: 0 !important;
+    gap: 0 !important;
+  }
+
+  .plan-assumptions-section .section-heading {
+    margin: 0 0 10px 2px;
+  }
+
+  .plan-assumptions-section .section-heading h2 {
+    font-size: 18px;
+    font-weight: 700;
+  }
+
+  .plan-assumptions-section .assumption-disclosure {
+    padding-inline: 16px;
+    background: var(--surface-raised);
+    border-top: 0 !important;
+    border-bottom: 1px solid color-mix(in srgb, var(--rule) 65%, transparent) !important;
+  }
+
+  .plan-assumptions-section .section-heading + .assumption-disclosure,
+  .plan-assumptions-section > .assumption-disclosure:first-of-type {
+    border-top-left-radius: 20px;
+    border-top-right-radius: 20px;
+  }
+
+  .plan-assumptions-section > .assumption-disclosure:last-of-type {
+    border-bottom-left-radius: 20px;
+    border-bottom-right-radius: 20px;
+    border-bottom: 0 !important;
+  }
+}
+
+/* Empty dashboard playful hero typography & subtle metric dashes */
+.net-worth-hero.is-empty-msg {
+  font-size: clamp(28px, 8vw, 38px) !important;
+  letter-spacing: -0.03em !important;
+  line-height: 1.08 !important;
+}
+
+.hero-change.is-empty-sub {
+  color: var(--ink-muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.hero-change.is-empty-sub strong {
+  color: var(--action);
+  font-weight: 700;
+}
+
+.metric-muted-dash {
+  color: var(--ink-muted);
+  font-weight: 400;
+  opacity: 0.65;
+}
+

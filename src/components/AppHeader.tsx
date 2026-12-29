@@ -23,6 +23,11 @@ interface Props {
   onPeriodChange?: (period: AnalyticsPeriod) => void;
   isDemo?: boolean;
   onClearDemo?: () => void;
+  onOpenDataSheet?: () => void;
+  onOpenSettings?: () => void;
+  isDirty?: boolean;
+  themeMode?: "light" | "dark";
+  onToggleTheme?: () => void;
 }
 
 const PERIOD_PRESETS: Array<{ key: RangeKey; label: string }> = [
@@ -76,7 +81,18 @@ export function AppHeader(props: Props) {
       <p>{props.subtitle}</p>
     </div>
     <div className="toolbar-actions">
-      {props.period && props.onPeriodChange ? <PeriodControl period={props.period} onChange={props.onPeriodChange} /> : null}
+      {props.period && props.onPeriodChange ? <div className="desktop-period-control"><PeriodControl period={props.period} onChange={props.onPeriodChange} /></div> : null}
+      {props.onOpenDataSheet ? (
+        <button
+          className="toolbar-icon-button mobile-header-action"
+          type="button"
+          onClick={props.onOpenDataSheet}
+          aria-label="Data and app"
+        >
+          <SaveIcon />
+          <span className={`mobile-save-dot${props.isDirty ? " is-dirty" : " is-saved"}`} aria-hidden="true" />
+        </button>
+      ) : null}
       <div className="toolbar-popover-anchor" ref={notificationAnchorRef}>
         <button ref={notificationButtonRef} className="toolbar-icon-button" type="button" onClick={() => setNotificationsOpen((open) => !open)} aria-label={pendingCount ? `Notifications, ${pendingCount} pending` : "Notifications"} aria-expanded={notificationsOpen}>
           <BellIcon />{pendingCount ? <span className="notification-dot" aria-hidden="true" /> : null}
@@ -92,12 +108,31 @@ export function AppHeader(props: Props) {
           <p className="popover-footnote">The red dot stays until you complete, snooze, or dismiss an item.</p>
         </section> : null}
       </div>
+      {props.onOpenSettings ? (
+        <button
+          className="toolbar-icon-button mobile-header-action"
+          type="button"
+          onClick={props.onOpenSettings}
+          aria-label="Settings"
+        >
+          <SettingsIcon />
+        </button>
+      ) : props.onToggleTheme ? (
+        <button
+          className="toolbar-icon-button mobile-header-action"
+          type="button"
+          onClick={props.onToggleTheme}
+          aria-label={props.themeMode === "dark" ? "Use light appearance" : "Use dark appearance"}
+        >
+          {props.themeMode === "dark" ? <MoonIcon /> : <SunIcon />}
+        </button>
+      ) : null}
       <button className="header-add-button" type="button" data-tour="add-snapshot" onClick={props.onAddSnapshot}>Add snapshot <span aria-hidden="true">＋</span></button>
     </div>
   </header>;
 }
 
-function PeriodControl({ period, onChange }: { period: AnalyticsPeriod; onChange: (period: AnalyticsPeriod) => void }) {
+export function PeriodControl({ period, onChange }: { period: AnalyticsPeriod; onChange: (period: AnalyticsPeriod) => void }) {
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLDivElement>(null);
   const fromBtnRef = useRef<HTMLButtonElement>(null);
@@ -237,3 +272,7 @@ function PeriodControl({ period, onChange }: { period: AnalyticsPeriod; onChange
 }
 
 function BellIcon() { return <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>; }
+function SaveIcon() { return <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4.5 4.5h12l3 3v12h-15z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" /><path d="M8 4.8v5.5h8V5M8 19.2v-5.5h8v5.5" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" /></svg>; }
+function SunIcon() { return <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="1.7" /><path d="M12 2.5v2M12 19.5v2M4.4 4.4l1.4 1.4m12.4 12.4 1.4 1.4M2.5 12h2m15 0h2M4.4 19.6l1.4-1.4M18.2 5.8l1.4-1.4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>; }
+function MoonIcon() { return <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M19.8 15.1A8.5 8.5 0 0 1 8.9 4.2 8.5 8.5 0 1 0 19.8 15.1Z" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>; }
+function SettingsIcon() { return <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9.5 3.5h5l.7 2.3c.7.2 1.3.5 1.8.9l2.2-.7 2.5 4.3-1.7 1.7a7 7 0 0 1 0 2l1.7 1.7-2.5 4.3-2.2-.7c-.5.4-1.1.7-1.8.9l-.7 2.3h-5l-.7-2.3c-.7-.2-1.3-.5-1.8-.9l-2.2.7-2.5-4.3L4 14a7 7 0 0 1 0-2l-1.7-1.7 2.5-4.3 2.2.7c.5-.4 1.1-.7 1.8-.9z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" /><circle cx="12" cy="12" r="2.8" stroke="currentColor" strokeWidth="1.7" /></svg>; }
