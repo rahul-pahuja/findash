@@ -7,6 +7,7 @@ import { analyticsPeriodLabel } from "../utils/router";
 import { InfoTooltip } from "./InfoTooltip";
 import { CompactCurrency } from "./CompactCurrency";
 import { SegmentedControl } from "./FormControls";
+import { PeriodControl } from "./AppHeader";
 import { ASSET_LABELS, getAssetPalette, getLiquidityPalette, getVisibleMarketAssets } from "../utils/config";
 import { formatChartMonth, formatCompactCurrency, formatCurrency, formatDateLabel, formatPercent, formatSigned, formatSignedPercent, getNiceAxisBounds } from "../utils/format";
 import { getSnapshotTotals, selectPeriod } from "../utils/insights";
@@ -20,6 +21,7 @@ interface Props {
   masked: boolean;
   themeMode: "light" | "dark";
   period: AnalyticsPeriod;
+  onPeriodChange?: (period: AnalyticsPeriod) => void;
   section: "overview" | "investments";
   onSectionChange: (section: "overview" | "investments") => void;
 }
@@ -28,7 +30,7 @@ function fullDate(date: string) {
   return formatDateLabel(date);
 }
 
-export function AnalyticsDashboard({ response, returns, returnsLoading, masked, themeMode, period: selectedPeriod, section, onSectionChange }: Props) {
+export function AnalyticsDashboard({ response, returns, returnsLoading, masked, themeMode, period: selectedPeriod, onPeriodChange, section, onSectionChange }: Props) {
   const dataset = response?.dataset;
   const assetColors = getAssetPalette(themeMode);
   const liquidityColors = getLiquidityPalette(themeMode);
@@ -185,7 +187,10 @@ export function AnalyticsDashboard({ response, returns, returnsLoading, masked, 
 
   return (
     <div className="analytics-page page-enter">
-      <SegmentedControl ariaLabel="Analytics sections" role="tablist" value={section} onChange={onSectionChange} className="analytics-tabs" options={[{ value: "overview", label: "Overview" }, { value: "investments", label: "Investments" }]} />
+      <div className="analytics-controls-bar">
+        <SegmentedControl ariaLabel="Analytics sections" role="tablist" value={section} onChange={onSectionChange} className="analytics-tabs" options={[{ value: "overview", label: "Overview" }, { value: "investments", label: "Investments" }]} />
+        {onPeriodChange ? <div className="mobile-period-control"><PeriodControl period={selectedPeriod} onChange={onPeriodChange} /></div> : null}
+      </div>
 
       {section === "overview" ? <>
       <section className="analytics-hero" aria-labelledby="analytics-net-worth-title">
@@ -261,7 +266,7 @@ export function AnalyticsDashboard({ response, returns, returnsLoading, masked, 
               return <div className="return-row" key={asset}>
                 <div className="return-name"><span className="asset-color-dot" style={{ backgroundColor: assetColors[asset] }} /><strong>{ASSET_LABELS[asset]}</strong><small>{formatCompactCurrency(result.invested, masked)} → {formatCompactCurrency(result.current, masked)}</small></div>
                 {value !== null ? <div className="return-line"><i /><span style={{ width: `${Math.min(Math.abs(value * 100) / 30 * 50, 50)}%`, left: value < 0 ? `${50 - Math.min(Math.abs(value * 100) / 30 * 50, 50)}%` : "50%", backgroundColor: value < 0 ? "var(--negative)" : "var(--positive)" }} /></div> : <div className="return-line-unavailable" aria-label="Annualized return unavailable">—</div>}
-                <div className={`return-value${shownReturn !== null && shownReturn < 0 ? " is-negative" : ""}`}><strong>{formatReturn(shownReturn, masked)}</strong><small>{value !== null ? "per year" : totalSoFar !== null ? "total so far" : result.message}</small></div>
+                <div className={`return-value${shownReturn !== null && shownReturn < 0 ? " is-negative" : ""}`}><strong>{formatReturn(shownReturn, masked)}</strong><small>{value !== null ? "per year" : totalSoFar !== null ? "total" : result.message}</small></div>
               </div>;
             })}
           </div>

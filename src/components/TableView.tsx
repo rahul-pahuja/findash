@@ -80,14 +80,14 @@ export function TableView({ entries, allEntries = entries, masked, onEdit, maxRo
               const change = previousWorth === null ? null : totals.netWorth - previousWorth;
               const changePercent = previousWorth !== null && previousWorth > 0 ? (change ?? 0) / previousWorth : null;
               const label = formatDateLabel(entry.date);
-              return <tr key={entry.date}>
+              return <tr key={entry.date} className="snapshot-row-clickable" onClick={() => onEdit(entry)}>
                 <td className="snapshot-date-cell"><strong className="snapshot-date">{label}</strong><span className="snapshot-note" title={entry.note || "No note"}>{entry.note || "Monthly snapshot"}</span></td>
                 <td className="numeric net-worth-cell"><span className="mobile-label">Net worth</span>{formatCurrency(totals.netWorth, masked)}</td>
                 <td className="numeric change-cell"><span className="mobile-label">Change</span>{change === null ? <span className="table-muted">First snapshot</span> : <><strong className={change < 0 ? "is-negative" : "is-positive"}>{formatSigned(change, masked)}</strong><small>{changePercent === null ? "—" : formatSignedPercent(changePercent, masked)} since {formatDateLabel(previous!.date)}</small></>}</td>
-                {!compact ? <td className="numeric"><span className="mobile-label">Hard capital</span>{formatCurrency(totals.hardCapital, masked)}</td> : null}
-                {!compact ? <td className="numeric"><span className="mobile-label">Market value</span>{formatCurrency(totals.marketValue, masked)}</td> : null}
-                <td className="numeric"><span className="mobile-label">Unrealized gain</span><strong className={totals.unrealizedGain < 0 ? "is-negative" : "is-positive"}>{formatSigned(totals.unrealizedGain, masked)}</strong></td>
-                <td className="snapshot-actions"><div className="snapshot-action-buttons"><button type="button" onClick={() => onEdit(entry)} aria-label={`Edit snapshot for ${label}`} title="Edit snapshot"><EditIcon /></button></div></td>
+                {!compact ? <td className="numeric snapshot-secondary-col"><span className="mobile-label">Hard capital</span>{formatCurrency(totals.hardCapital, masked)}</td> : null}
+                {!compact ? <td className="numeric snapshot-secondary-col"><span className="mobile-label">Market value</span>{formatCurrency(totals.marketValue, masked)}</td> : null}
+                <td className="numeric snapshot-secondary-col"><span className="mobile-label">Unrealized gain</span><strong className={totals.unrealizedGain < 0 ? "is-negative" : "is-positive"}>{formatSigned(totals.unrealizedGain, masked)}</strong></td>
+                <td className="snapshot-actions"><div className="snapshot-action-buttons"><button type="button" onClick={(e) => { e.stopPropagation(); onEdit(entry); }} aria-label={`Edit snapshot for ${label}`} title="Edit snapshot"><EditIcon /></button></div></td>
               </tr>;
             })}
           </tbody>

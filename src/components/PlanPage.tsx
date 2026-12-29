@@ -64,7 +64,19 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
   const pace6 = getRegularCapitalPace(entries, 6);
   const asOfDate = latest?.date ?? todayDate();
   const companies = useMemo(
-    () => sortRolesNewestFirst(dataset.career.roles.filter((role) => role.kind === "company")),
+    () =>
+      sortRolesNewestFirst(
+        dataset.career.roles.filter((role) => {
+          if (role.kind !== "company") return false;
+          // Exclude auto-created onboarding placeholder that only stores monthly take-home.
+          if (role.id === "role-primary") {
+            const comp = getLatestComp(role);
+            const hasDetails = comp.annualBase > 0 || comp.annualBonus > 0 || (role.rsuGrants?.length ?? 0) > 0 || Boolean(role.espp?.enabled);
+            if (!hasDetails) return false;
+          }
+          return true;
+        })
+      ),
     [dataset.career.roles]
   );
   const currentCompany = useMemo(
@@ -469,18 +481,21 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
           <h2 id="goals-heading">Goals</h2>
           <p>{goalsSubtitle}</p>
         </div>
-        {latest && hasPace && hasFutureEquity ? (
-          <SegmentedControl
-            className="goal-equity-toggle"
-            ariaLabel="Goal projection scenario"
-            value={includeUpcomingEquity ? "equity" : "baseline"}
-            onChange={(next) => setIncludeUpcomingEquity(next === "equity")}
-            options={[
-              { value: "baseline", label: "Baseline" },
-              { value: "equity", label: "+ Equity" }
-            ]}
-          />
-        ) : null}
+        <div className="goals-heading-actions">
+          <button className="mobile-goal-add-btn" type="button" onClick={openAddSheet}>+ Add</button>
+          {latest && hasPace && hasFutureEquity ? (
+            <SegmentedControl
+              className="goal-equity-toggle"
+              ariaLabel="Goal projection scenario"
+              value={includeUpcomingEquity ? "equity" : "baseline"}
+              onChange={(next) => setIncludeUpcomingEquity(next === "equity")}
+              options={[
+                { value: "baseline", label: "Baseline" },
+                { value: "equity", label: "+ Equity" }
+              ]}
+            />
+          ) : null}
+        </div>
       </div>
 
       {!latest || !totals ? null : <>
@@ -665,11 +680,116 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
           </div>
           {onOpenSettings ? (
             <button type="button" className="goal-notice-link plan-equity-edit-link" onClick={onOpenSettings}>
-              Edit in Settings →
+              Edit
             </button>
           ) : null}
         </div>
 
+        {/* Mobile PDF layout (Page 4, Screen 2): 3 clean white rounded cards */}
+        <div className="mobile-equity-layout">
+          {rsuSummary.events.length > 0 ? (() => {
+            const previewVests = rsuSummary.upcomingEvents.slice(0, 3);
+            const maxVestAmt = Math.max(...previewVests.map((v) => v.amount), 1);
+            const nextDate = rsuSummary.nextVest?.date;
+            let monthsUntil: number | null = null;
+            if (nextDate) {
+              const ms = Date.parse(`${nextDate}T00:00:00Z`) - Date.parse(`${asOfDate}T00:00:00Z`);
+              monthsUntil = Math.max(0, Math.round(ms / (30.4375 * 86_400_000)));
+            }
+            const nextLabel = nextDate
+              ? `Next vest ${formatDateLabel(nextDate)}${monthsUntil !== null ? `, in ${monthsUntil} ${monthsUntil === 1 ? "month" : "months"}` : ""}`
+              : "All scheduled grants vested.";
+            return (
+              <div className="mob-eq-card">
+                <span className="mob-eq-eyebrow">Unvested RSU</span>
+                <strong className="mob-eq-hero"><CompactCurrency value={rsuSummary.unvestedTotal} masked={masked} /></strong>
+                <p className="mob-eq-sub">{nextLabel}</p>
+                {previewVests.length > 0 ? (
+                  <div className="mob-eq-bars" aria-label="Upcoming RSU vests">
+                    {previewVests.map((vest, idx) => {
+                      const heightPct = Math.max(48, Math.round((vest.amount / maxVestAmt) * 100));
+                      const monthLabel = new Intl.DateTimeFormat("en-IN", { month: "short", year: "numeric", timeZone: "UTC" }).format(
+                        new Date(`${vest.date}T00:00:00Z`)
+                      );
+                      return (
+                        <div className="mob-eq-bar-col" key={`${vest.grantId}-${vest.date}-${idx}`}>
+                          <span className="mob-eq-bar-val">{formatCompactCurrency(vest.amount, masked)}</span>
+                          <span
+                            className={`mob-eq-bar is-tier-${Math.min(idx, 2)}`}
+                            style={{ height: `${Math.round(heightPct * 0.44)}px` }}
+                          />
+                          <small className="mob-eq-bar-date">{monthLabel}</small>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : null}
+                <p className="mob-eq-footnote">Not counted in net worth until vested.</p>
+              </div>
+            );
+          })() : null}
+
+          {(currentCashComp > 0 || esppProjection) ? (
+            <div className="mob-eq-card mob-eq-list">
+              {currentCashComp > 0 ? (
+                <div className="mob-eq-row">
+                  <div>
+                    <strong>Annual cash comp</strong>
+                    <small>
+                      {formatCompactCurrency(currentComp.annualBase, masked)} base
+                      {currentComp.annualBonus > 0 ? ` + ${formatCompactCurrency(currentComp.annualBonus, masked)} bonus` : ""}
+                    </small>
+                  </div>
+                  <b>{formatCompactCurrency(currentCashComp, masked)}</b>
+                </div>
+              ) : null}
+              {esppProjection ? (
+                <div className="mob-eq-row">
+                  <div>
+                    <strong>ESPP a year</strong>
+                    <small>
+                      {currentCompany?.espp?.percentOfBase ?? 0}% of base
+                      {esppProjection.annualDiscountGain > 0 ? ` · est. gain ≈ ${formatCompactCurrency(esppProjection.annualDiscountGain, masked)}` : ""}
+                    </small>
+                  </div>
+                  <b>{formatCompactCurrency(esppProjection.annualContribution, masked)}</b>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {companies.length > 0 ? (
+            <div className="mob-eq-employers">
+              <span className="mob-eq-section-label">Employers</span>
+              <div className="mob-eq-card mob-eq-list">
+                {companies.map((company) => {
+                  const isCurrent = !company.endDate;
+                  return (
+                    <button
+                      key={company.id}
+                      type="button"
+                      className="mob-eq-row mob-eq-row-btn"
+                      onClick={onOpenSettings}
+                    >
+                      <div>
+                        <strong>{company.name}</strong>
+                        <small>
+                          {formatDateLabel(company.startDate)} – {company.endDate ? formatDateLabel(company.endDate) : "Present"}
+                        </small>
+                      </div>
+                      <span className="mob-eq-row-right">
+                        {isCurrent ? <span className="mob-eq-current-pill">Current</span> : null}
+                        <span className="mob-eq-chevron" aria-hidden="true">›</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="desktop-equity-layout">
         {(currentCashComp > 0 || rsuSummary.events.length > 0 || esppProjection) ? (
           <div className="plan-metric-grid plan-equity-grid">
             {currentCashComp > 0 ? (
@@ -805,6 +925,7 @@ export function PlanPage({ dataset, masked, overallReturn, overallReturnLoading,
             </div>
           </details>
         ) : null}
+        </div>
       </section>
     ) : null}
 

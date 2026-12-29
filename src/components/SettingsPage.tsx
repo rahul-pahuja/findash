@@ -114,6 +114,17 @@ const LANDING_PAGES: Array<{ value: LandingPageKey; label: string; desc: string 
   { value: "plan", label: "Plan", desc: "Goal targets, timelines, and pace projections." }
 ];
 
+function formatOrdinal(day: number): string {
+  const mod100 = day % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${day}th`;
+  switch (day % 10) {
+    case 1: return `${day}st`;
+    case 2: return `${day}nd`;
+    case 3: return `${day}rd`;
+    default: return `${day}th`;
+  }
+}
+
 function computeNextReminderDate(reminderDay: number): string {
   const now = new Date();
   const currentYear = now.getFullYear();
@@ -203,10 +214,22 @@ export function SettingsPage({
   }
 
   const career = dataset.career;
-  const allCompanies = sortRolesNewestFirst(career.roles.filter((role) => role.kind === "company"));
+  const allCompanies = sortRolesNewestFirst(
+    career.roles.filter((role) => {
+      if (role.kind !== "company") return false;
+      // Exclude auto-created onboarding placeholder that only stores monthly take-home.
+      if (role.id === "role-primary") {
+        const comp = getLatestComp(role);
+        const hasDetails = comp.annualBase > 0 || comp.annualBonus > 0 || (role.rsuGrants?.length ?? 0) > 0 || Boolean(role.espp?.enabled);
+        if (!hasDetails) return false;
+      }
+      return true;
+    })
+  );
   const currentCompanies = allCompanies.filter((company) => !company.endDate);
   const pastCompanies = allCompanies.filter((company) => Boolean(company.endDate));
-  const currentCompany = getCurrentRole(career);
+  const currentCompany = allCompanies.find((company) => !company.endDate) ?? getCurrentRole(career);
+  const hasRealCurrentCompany = allCompanies.some((company) => !company.endDate);
   const todayIso = new Date().toISOString().slice(0, 10);
 
   function setSetting<K extends keyof typeof settings>(key: K, value: (typeof settings)[K]) {
@@ -485,11 +508,11 @@ export function SettingsPage({
   const landingPageLabel =
     LANDING_PAGES.find((p) => p.value === settings.defaultLandingPage)?.label ?? "Dashboard";
 
-  const companiesSummary = currentCompany
+  const companiesSummary = hasRealCurrentCompany && currentCompany
     ? `${currentCompany.name}${pastCompanies.length ? ` · ${pastCompanies.length} past` : ""}`
     : pastCompanies.length
     ? `${pastCompanies.length} past`
-    : "Manage";
+    : "Add";
 
   const draftCashTotal = companyDraft
     ? (Number(companyDraft.annualBaseSalary.replace(/,/g, "") || "0") || 0) +
@@ -643,21 +666,21 @@ export function SettingsPage({
           checked={settings.autoHideOnBlur}
           onChange={(checked) => setSetting("autoHideOnBlur", checked)}
         />
-        <SettingsRow label="Hide amounts now" description="Temporarily mask values on this screen.">
-          <button className="settings-row-action" type="button" onClick={onTogglePrivate}>
-            {privateMode ? "On" : "Off"}
-            <span aria-hidden="true">›</span>
-          </button>
-        </SettingsRow>
+        <SwitchControl
+          label="Hide amounts now"
+          description="Temporarily mask values on this screen."
+          checked={privateMode}
+          onChange={onTogglePrivate}
+        />
       </section>
 
       <section className="settings-section" aria-labelledby="settings-reminders-heading">
         <div className="settings-section-heading">
           <h2 id="settings-reminders-heading">Reminders</h2>
         </div>
-        <SettingsRow label="Snapshot reminder day" description="Drives the “No snapshot yet” prompt.">
+        <SettingsRow label="Snapshot reminder" description="Drives the “No snapshot yet” prompt.">
           <button className="settings-row-action" type="button" onClick={openReminderDayModal}>
-            <span>{settings.reminderDayOfMonth}th of each month</span>
+            <span>{formatOrdinal(settings.reminderDayOfMonth)} of month</span>
             <span aria-hidden="true">›</span>
           </button>
         </SettingsRow>
@@ -682,14 +705,6 @@ export function SettingsPage({
             {lastExportedAt ? new Date(lastExportedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "Never exported"}
           </span>
         </SettingsRow>
-        {onReplayTour ? (
-          <SettingsRow label="Guided tour" description="Walk through navigation, privacy controls, and backups.">
-            <button className="settings-row-action" type="button" onClick={onReplayTour}>
-              <span>Replay tour</span>
-              <span aria-hidden="true">›</span>
-            </button>
-          </SettingsRow>
-        ) : null}
         <p className="settings-data-hint">Use data controls to save, reload, import, export, or erase your local history.</p>
         <div className="settings-data-actions">
           <button className="primary-action" type="button" onClick={onSave}>
@@ -711,6 +726,20 @@ export function SettingsPage({
           ) : null}
         </div>
       </section>
+
+      {onReplayTour ? (
+        <section className="settings-section" aria-labelledby="settings-help-heading">
+          <div className="settings-section-heading">
+            <h2 id="settings-help-heading">Help</h2>
+          </div>
+          <SettingsRow label="Guided tour" description="Walk through navigation, privacy controls, and backups.">
+            <button className="settings-row-action" type="button" onClick={onReplayTour}>
+              <span>Replay tour</span>
+              <span aria-hidden="true">›</span>
+            </button>
+          </SettingsRow>
+        </section>
+      ) : null}
 
       <AlertModal
         open={wipeConfirmOpen}

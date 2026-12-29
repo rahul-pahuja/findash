@@ -36,11 +36,34 @@ export function Dashboard({ response, masked, themeMode, onOpenHistory, onEdit, 
   const entries = [...response.dataset.snapshots].sort((a, b) => a.date.localeCompare(b.date));
   const latest = entries[entries.length - 1];
   const previous = entries[entries.length - 2];
-  if (!latest) return <div className="page-empty-state"><h2>Your wealth story starts here.</h2><p>Add your first snapshot to see your net worth and history.</p></div>;
+  if (!latest) return (
+    <div className="dashboard-page page-enter">
+      <section className="dashboard-hero-grid" aria-label="Empty dashboard">
+        <div className="dashboard-hero-copy" data-tour="mobile-hero">
+          <p className="section-eyebrow">Net worth</p>
+          <h2 className="net-worth-hero is-empty-msg">No numbers yet.</h2>
+          <p className="hero-change is-empty-sub">Bold strategy skipping the math. Tap <strong>+</strong> when you&apos;re ready to face it.</p>
+        </div>
+        <aside className="goal-tile is-empty" aria-label="Set a financial milestone">
+          <p className="goal-tile-eyebrow">Next milestone</p>
+          <h2>Choose what you&apos;re building towards.</h2>
+          <p className="goal-tile-copy">Set a target in Plan to keep your next milestone in view.</p>
+          <button className="goal-tile-cta" type="button" onClick={onOpenPlan}>Open Plan <span aria-hidden="true">→</span></button>
+        </aside>
+      </section>
+      <section className="metric-strip" aria-label="Supporting wealth measures">
+        <Metric label="Hard capital" value={<span className="metric-muted-dash">—</span>} hint="Balances + invested principal" />
+        <Metric label="Market portfolio" value={<span className="metric-muted-dash">—</span>} hint="Current market value" />
+        <Metric label="Unrealized gain" value={<span className="metric-muted-dash">—</span>} hint="Value less principal" />
+        <Metric label="Cash buffer" value={<span className="metric-muted-dash">—</span>} hint="Bank + benefit cards" />
+      </section>
+    </div>
+  );
 
   const totals = getSnapshotTotals(latest);
   const priorTotals = previous ? getSnapshotTotals(previous) : null;
   const change = priorTotals ? totals.netWorth - priorTotals.netWorth : null;
+  const isEmptySnapshot = entries.length === 1 && totals.netWorth === 0 && totals.hardCapital === 0 && totals.marketValue === 0 && totals.liquidBuffer === 0;
   const drawdown = getPeakDrawdown(entries);
   const latestDerived = response.derived[latest.date];
   const marketPortfolio = latestDerived?.marketExposure ?? totals.marketValue;
@@ -68,29 +91,33 @@ export function Dashboard({ response, masked, themeMode, onOpenHistory, onEdit, 
   return (
     <div className="dashboard-page page-enter">
       <section className="dashboard-hero-grid" aria-label="Latest wealth snapshot">
-        <div className="dashboard-hero-copy">
+        <div className="dashboard-hero-copy" data-tour="mobile-hero">
           <p className="section-eyebrow">Net worth <span>·</span> {displayDate(latest.date)}</p>
-          <h2 className="net-worth-hero"><CompactCurrency value={totals.netWorth} masked={masked} /></h2>
-          <p className={`hero-change${change !== null && change < 0 ? " is-negative" : ""}`}>
-            {change === null ? "Your first recorded snapshot" : <>
+          <h2 className={`net-worth-hero${isEmptySnapshot ? " is-empty-msg" : ""}`}>{isEmptySnapshot ? "No numbers yet." : <CompactCurrency value={totals.netWorth} masked={masked} />}</h2>
+          <p className={`hero-change${!isEmptySnapshot && change !== null && change < 0 ? " is-negative" : ""}${isEmptySnapshot ? " is-empty-sub" : ""}`}>
+            {isEmptySnapshot ? <>Bold strategy skipping the math. Tap <strong>+</strong> when you&apos;re ready to face it.</> : change === null ? "Your first recorded snapshot" : <>
               <strong>{formatSigned(change, masked)}</strong>
               <span> since {displayDate(previous!.date, false)}</span>
             </>}
           </p>
-          {drawdown && drawdown.amount < 0 ? <span className="peak-pill">{masked ? "••% below peak" : `${Math.abs(drawdown.percent * 100).toFixed(1)}% below peak`} · {displayDate(drawdown.peak.date, false)}</span> : <span className="peak-pill">At recorded peak</span>}
+          {!isEmptySnapshot ? (drawdown && drawdown.amount < 0 ? <span className="peak-pill">{masked ? "••% below peak" : `${Math.abs(drawdown.percent * 100).toFixed(1)}% below peak`} · {displayDate(drawdown.peak.date, false)}</span> : <span className="peak-pill">At recorded peak</span>) : null}
           {change !== null && hardCapitalChange !== null && marketMovement !== null ? <p className="hero-note">{change < 0 ? "A small dip." : change > 0 ? "A step up." : "Holding steady."} {marketMoveClause(marketMovement, hardCapitalChange, masked)}</p> : null}
         </div>
-        {nextGoal ? <aside className="goal-tile" aria-label={`Goal: ${nextGoal.name}`}>
+        {nextGoal ? <aside className="goal-tile" aria-label={`Goal: ${nextGoal.name}`} onClick={onOpenPlan}>
           <div className="goal-tile-top">
             <p className="goal-tile-eyebrow">{nextGoal.name}</p>
             <span className={`goal-tile-pill${goalStatusValue ? ` is-${goalStatusValue.kind}` : " is-muted"}`}>{goalStatusValue ? goalStatusValue.label : "Can't project yet"}</span>
           </div>
           <p className="goal-tile-amount"><CompactCurrency value={nextGoal.targetAmount} masked={masked} /></p>
           <div className="goal-progress-track" role="progressbar" aria-label={`${nextGoal.name} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={masked ? undefined : Math.round(goalProgress)} aria-valuetext={masked ? "Progress hidden" : `${goalProgress.toFixed(1)}% complete`}><span style={{ width: masked ? "0%" : `${goalProgress}%` }} /></div>
+          <p className="goal-tile-mobile-summary">
+            {masked ? "••%" : `${goalProgress.toFixed(1)}%`} of {formatCompactCurrency(nextGoal.targetAmount, masked)}
+            {canProjectTile && projectedLabel ? ` · ${projectedLabel} at your pace` : ""}
+          </p>
           <div className="goal-progress-labels"><span>{masked ? "••% there" : `${goalProgress.toFixed(1)}% there`}</span><span>{formatCompactCurrency(Math.max(0, nextGoal.targetAmount - totals.netWorth), masked)} to go</span></div>
           {canProjectTile && projectedLabel ? <p className="goal-tile-line">{projectedLabel} at your pace.{nextGoal.targetDate ? ` Your target is ${displayDate(nextGoal.targetDate)}.` : ""}</p> : null}
           {requiredMonthly !== null && requiredMonthly > 0 ? <p className="goal-tile-line">To hit it, add about <span className="nowrap-amount">{formatLakhsPerMonth(requiredMonthly, masked)}</span> a month.</p> : null}
-          <button className="goal-edit-link" type="button" onClick={onOpenPlan}>Open Plan <span aria-hidden="true">→</span></button>
+          <button className="goal-edit-link" type="button" onClick={(e) => { e.stopPropagation(); onOpenPlan(); }}>Open Plan <span aria-hidden="true">→</span></button>
         </aside> : <aside className="goal-tile is-empty" aria-label="Set a financial milestone">
           <p className="goal-tile-eyebrow">Next milestone</p>
           <h2>Choose what you’re building towards.</h2>
@@ -100,17 +127,17 @@ export function Dashboard({ response, masked, themeMode, onOpenHistory, onEdit, 
       </section>
 
       <section className="metric-strip" aria-label="Supporting wealth measures">
-        <Metric label="Hard capital" value={<CompactCurrency value={totals.hardCapital} masked={masked} />} hint="Balances + invested principal" />
-        <Metric label="Market portfolio" value={<CompactCurrency value={marketPortfolio} masked={masked} />} hint="Current market value" />
-        <Metric label="Unrealized gain" value={<CompactCurrency value={totals.unrealizedGain} masked={masked} />} hint="Value less principal" tone={totals.unrealizedGain < 0 ? "negative" : "positive"} />
-        <Metric label="Cash buffer" value={<CompactCurrency value={totals.liquidBuffer} masked={masked} />} hint="Bank + benefit cards" />
+        <Metric label="Hard capital" value={isEmptySnapshot ? <span className="metric-muted-dash">—</span> : <CompactCurrency value={totals.hardCapital} masked={masked} />} hint="Balances + invested principal" />
+        <Metric label="Market portfolio" value={isEmptySnapshot ? <span className="metric-muted-dash">—</span> : <CompactCurrency value={marketPortfolio} masked={masked} />} hint="Current market value" />
+        <Metric label="Unrealized gain" value={isEmptySnapshot ? <span className="metric-muted-dash">—</span> : <CompactCurrency value={totals.unrealizedGain} masked={masked} />} hint="Value less principal" tone={isEmptySnapshot ? undefined : totals.unrealizedGain < 0 ? "negative" : "positive"} />
+        <Metric label="Cash buffer" value={isEmptySnapshot ? <span className="metric-muted-dash">—</span> : <CompactCurrency value={totals.liquidBuffer} masked={masked} />} hint="Bank + benefit cards" />
       </section>
       <Charts response={response} dataset={response.dataset} masked={masked} themeMode={themeMode} chartRange={chartRange} onChartRangeChange={onChartRangeChange} />
 
       <section className="recent-snapshots" aria-labelledby="recent-snapshots-title">
         <div className="section-heading-row">
-          <div><h2 id="recent-snapshots-title">Latest snapshots</h2><p>{Math.min(entries.length, 3)} of {entries.length} records</p></div>
-          <button className="text-action" type="button" onClick={onOpenHistory}>All {entries.length} snapshots <span aria-hidden="true">→</span></button>
+          <div><h2 id="recent-snapshots-title">{entries.length === 1 ? "Latest snapshot" : "Latest snapshots"}</h2><p>{Math.min(entries.length, 3)} of {entries.length} {entries.length === 1 ? "record" : "records"}</p></div>
+          <button className="text-action" type="button" onClick={onOpenHistory}>{entries.length === 1 ? "View snapshot" : `All ${entries.length} snapshots`} <span aria-hidden="true">→</span></button>
         </div>
         <TableView entries={entries} allEntries={entries} masked={masked} maxRows={3} onEdit={onEdit} />
       </section>

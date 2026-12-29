@@ -257,7 +257,7 @@ export function DataEntryModal({
         <header className="snapshot-sheet-header">
           <button type="button" className="snapshot-sheet-action" onClick={cancelDraft}>{cancelLabel}</button>
           <h2 id="snapshot-dialog-title">{title ?? (entry ? "Edit snapshot" : "New snapshot")}</h2>
-          <button type="button" className="snapshot-sheet-action snapshot-sheet-save" onClick={saveDraft}>{saveLabel ?? (entry ? "Save changes" : "Save snapshot")}</button>
+          <button type="button" className="snapshot-sheet-action snapshot-sheet-save" onClick={saveDraft}>{saveLabel ?? "Save"}</button>
         </header>
 
         <div className="snapshot-dialog-body snapshot-editor-body">

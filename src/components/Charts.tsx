@@ -202,7 +202,7 @@ export function Charts({ response, dataset, masked, themeMode, chartRange, onCha
         grid: { display: false },
         border: { display: false },
         ticks: {
-          maxTicksLimit: 6,
+          maxTicksLimit: progressionEntries.length < 2 ? 1 : 6,
           maxRotation: 0,
           color: chartLabel,
           callback(value) {
@@ -233,18 +233,19 @@ export function Charts({ response, dataset, masked, themeMode, chartRange, onCha
   ].filter((item) => item.value > 0).sort((a, b) => b.value - a.value) : [];
   const allocationTotal = latestTotals?.netWorth ?? 0;
   const largestAllocation = allocationTotal > 0 ? allocationItems[0] : null;
+  const hasProgressionData = progressionEntries.length > 0 && progressionPoints.some((point) => point.y !== 0);
   const employerEquityValue = latestTotals?.employerEquityValue ?? 0;
   const employerEquityExposure = latestTotals?.employerEquityExposure ?? 0;
 
   return (
     <section className="dashboard-visual-grid" aria-label="Wealth over time and asset allocation">
       <ChartPanel title="Wealth progression" subtitle={`${progressionEntries.length} snapshots · actual dates`} className="progression-panel" actions={<SegmentedControl<RangeKey> ariaLabel="Chart date range" value={chartRange} onChange={onChartRangeChange} className="chart-range-control" options={[{ value: "3M", label: "3M" }, { value: "1Y", label: "1Y" }, { value: "ALL", label: "All" }]} />}>
-        {progressionEntries.length > 0 ? (
+        {hasProgressionData ? (
           <>
             <div className="progression-legend"><span><i className="legend-line is-ink" />Net worth</span><span><i className="legend-line is-muted" />Hard capital</span><span><i className="legend-area" />Market movement</span><span><i className="legend-event-dot" />Snapshot note</span></div>
             <div className="wealth-chart"><Chart type="line" data={progressionData} options={progressionOptions} plugins={[eventPlugin]} /></div>
           </>
-        ) : <p className="chart-empty">Add a snapshot to see your wealth progression.</p>}
+        ) : <p className="chart-empty">Add your balances to see your wealth progression.</p>}
       </ChartPanel>
 
       <ChartPanel title="Allocation" subtitle="Share of latest net worth" className="allocation-panel">
