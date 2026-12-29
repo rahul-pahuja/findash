@@ -6,6 +6,7 @@ import { getSnapshotTotals } from "../utils/insights";
 import { SCHEMA_VERSION, validateDataset } from "../utils/schema";
 import { DataEntryModal } from "./DataEntryModal";
 import { SwitchControl } from "./FormControls";
+import { MobileOnboardingFlow } from "./MobileOnboardingFlow";
 
 interface Props {
   onComplete: (dataset: Dataset, options: { startTour: boolean }) => void;
@@ -36,6 +37,40 @@ function makeInitialSnapshot(): Snapshot {
 }
 
 export function OnboardingFlow({ onComplete, onExploreDemo, onImport, demoLoading = false }: Props) {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(max-width: 760px)").matches : false
+  );
+
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 760px)");
+    const onChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    setIsMobile(media.matches);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
+
+  if (isMobile) {
+    return (
+      <MobileOnboardingFlow
+        onComplete={onComplete}
+        onImport={onImport}
+        onExploreDemo={onExploreDemo}
+        demoLoading={demoLoading}
+      />
+    );
+  }
+
+  return (
+    <DesktopOnboardingFlow
+      onComplete={onComplete}
+      onExploreDemo={onExploreDemo}
+      onImport={onImport}
+      demoLoading={demoLoading}
+    />
+  );
+}
+
+function DesktopOnboardingFlow({ onComplete, onExploreDemo, onImport, demoLoading = false }: Props) {
   const [mode, setMode] = useState<"welcome" | "wizard">("welcome");
   const [step, setStep] = useState<Step>(0);
   const [error, setError] = useState<string | null>(null);
@@ -161,10 +196,12 @@ export function OnboardingFlow({ onComplete, onExploreDemo, onImport, demoLoadin
       <main className="ob-welcome-main">
         <div className="ob-welcome-copy">
           <p className="ob-eyebrow">Local-first wealth tracker</p>
-          <h1 className="ob-hero-title">Know your net worth. Keep it yours.</h1>
-          <p className="ob-hero-sub">
-            Snapshots, money-weighted XIRR, goals, and equity schedules — saved strictly inside this browser. No accounts, no servers, no tracking.
-          </p>
+          <h1 className="ob-hero-title">Your money, one snapshot at a time.</h1>
+          <ul className="mob-ob-checklist" style={{ marginBottom: 28 }}>
+            <li><span aria-hidden="true">✓</span> Two minutes a month</li>
+            <li><span aria-hidden="true">✓</span> See what you added and what markets did</li>
+            <li><span aria-hidden="true">✓</span> Stays on this device</li>
+          </ul>
 
           <div className="ob-welcome-cta-stack">
             <button
@@ -176,10 +213,13 @@ export function OnboardingFlow({ onComplete, onExploreDemo, onImport, demoLoadin
                 setMode("wizard");
               }}
             >
-              Get started
+              Start fresh
               <span aria-hidden="true">→</span>
             </button>
             <div className="ob-welcome-cta-row">
+              <button type="button" className="ob-btn-secondary" onClick={onImport}>
+                Import backup
+              </button>
               <button
                 type="button"
                 className="ob-btn-secondary"
@@ -187,9 +227,6 @@ export function OnboardingFlow({ onComplete, onExploreDemo, onImport, demoLoadin
                 disabled={demoLoading}
               >
                 {demoLoading ? "Loading…" : "Try sample data"}
-              </button>
-              <button type="button" className="ob-btn-secondary" onClick={onImport}>
-                Import JSON
               </button>
             </div>
           </div>
