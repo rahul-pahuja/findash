@@ -6,6 +6,7 @@ export interface TourStep {
   body: string;
   selector?: string;
   route?: string;
+  mobileRadius?: number;
 }
 
 export const TOUR_STEPS: TourStep[] = [
@@ -58,6 +59,41 @@ export const TOUR_STEPS: TourStep[] = [
   }
 ];
 
+export const MOBILE_TOUR_STEPS: TourStep[] = [
+  {
+    id: "mobile-hero",
+    title: "This is where you stand.",
+    body: "Your latest net worth, what changed, and why.",
+    selector: '[data-tour="mobile-hero"]',
+    route: "/",
+    mobileRadius: 20
+  },
+  {
+    id: "mobile-add",
+    title: "Add a snapshot monthly.",
+    body: "Values carry over, so you only change what moved.",
+    selector: '[data-tour="mobile-add"]',
+    route: "/",
+    mobileRadius: 999
+  },
+  {
+    id: "mobile-analytics",
+    title: "See what moved.",
+    body: "Your savings and market gains, shown separately.",
+    selector: '[data-tour="mobile-nav-analytics"]',
+    route: "/",
+    mobileRadius: 16
+  },
+  {
+    id: "mobile-plan",
+    title: "Set a goal.",
+    body: "We show when you would get there and what it takes.",
+    selector: '[data-tour="mobile-nav-plan"]',
+    route: "/",
+    mobileRadius: 16
+  }
+];
+
 interface Props {
   open: boolean;
   stepIndex: number;
@@ -75,7 +111,21 @@ interface SpotlightRect {
 }
 
 export function TourOverlay({ open, stepIndex, onStepChange, onComplete, onSkip, onNavigate }: Props) {
-  const step = TOUR_STEPS[Math.min(Math.max(0, stepIndex), TOUR_STEPS.length - 1)];
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(max-width: 760px)").matches : false
+  );
+
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 760px)");
+    const sync = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    setIsMobile(media.matches);
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+
+  const steps = isMobile ? MOBILE_TOUR_STEPS : TOUR_STEPS;
+  const clampedIndex = Math.min(Math.max(0, stepIndex), steps.length - 1);
+  const step = steps[clampedIndex];
   const [rect, setRect] = useState<SpotlightRect | null>(null);
 
   const measure = useCallback(() => {
@@ -88,28 +138,50 @@ export function TourOverlay({ open, stepIndex, onStepChange, onComplete, onSkip,
       setRect(null);
       return;
     }
+    if (isMobile) {
+      // Ensure hero/element is scrolled cleanly into view on mobile before measuring.
+      const preliminary = el.getBoundingClientRect();
+      if (preliminary.top < 0 || preliminary.bottom > window.innerHeight) {
+        el.scrollIntoView({ block: "center", behavior: "instant" as ScrollBehavior });
+      }
+    }
     const box = el.getBoundingClientRect();
     if (box.width === 0 || box.height === 0) {
       setRect(null);
       return;
     }
-    const pad = 8;
+    const pad = isMobile ? (step.id === "mobile-hero" ? 10 : 6) : 8;
+    const isCircle = step.id === "mobile-add";
+    if (isCircle) {
+      const size = Math.max(box.width, box.height) + 8;
+      const cx = box.left + box.width / 2;
+      const cy = box.top + box.height / 2 - 4;
+      setRect({
+        top: Math.max(4, cy - size / 2),
+        left: Math.max(4, cx - size / 2),
+        width: size,
+        height: size
+      });
+      return;
+    }
     setRect({
-      top: Math.max(8, box.top - pad),
-      left: Math.max(8, box.left - pad),
-      width: box.width + pad * 2,
+      top: Math.max(4, box.top - pad),
+      left: Math.max(4, box.left - pad),
+      width: Math.min(window.innerWidth - 8, box.width + pad * 2),
       height: box.height + pad * 2
     });
-  }, [open, step]);
+  }, [open, step, isMobile]);
 
   useEffect(() => {
     if (!open) return;
     if (step?.route) onNavigate(step.route);
-    const frame = requestAnimationFrame(() => setTimeout(measure, 80));
+    const t1 = window.setTimeout(measure, 90);
+    const t2 = window.setTimeout(measure, 280);
     window.addEventListener("resize", measure);
     window.addEventListener("scroll", measure, true);
     return () => {
-      cancelAnimationFrame(frame);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
       window.removeEventListener("resize", measure);
       window.removeEventListener("scroll", measure, true);
     };
@@ -123,28 +195,49 @@ export function TourOverlay({ open, stepIndex, onStepChange, onComplete, onSkip,
         onSkip();
       } else if (event.key === "ArrowRight" || event.key === "Enter") {
         event.preventDefault();
-        if (stepIndex >= TOUR_STEPS.length - 1) onComplete();
-        else onStepChange(stepIndex + 1);
-      } else if (event.key === "ArrowLeft" && stepIndex > 0) {
+        if (clampedIndex >= steps.length - 1) onComplete();
+        else onStepChange(clampedIndex + 1);
+      } else if (event.key === "ArrowLeft" && clampedIndex > 0) {
         event.preventDefault();
-        onStepChange(stepIndex - 1);
+        onStepChange(clampedIndex - 1);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, stepIndex, onStepChange, onComplete, onSkip]);
+  }, [open, clampedIndex, steps.length, onStepChange, onComplete, onSkip]);
 
   if (!open || !step) return null;
 
-  const isFirst = stepIndex === 0;
-  const isLast = stepIndex === TOUR_STEPS.length - 1;
+  const isFirst = clampedIndex === 0;
+  const isLast = clampedIndex === steps.length - 1;
 
-  // Position popover near spotlight without overflowing viewport.
   const vw = typeof window !== "undefined" ? window.innerWidth : 1200;
   const vh = typeof window !== "undefined" ? window.innerHeight : 800;
-  const cardWidth = Math.min(340, vw - 32);
-  let popoverStyle: React.CSSProperties = { top: "50%", left: "50%", transform: "translate(-50%, -50%)", width: cardWidth };
-  if (rect && vw >= 720) {
+  const cardWidth = Math.min(isMobile ? vw - 32 : 340, vw - 32);
+
+  let popoverStyle: React.CSSProperties = {
+    top: "50%",
+    left: "50%",
+    transform: "translate(-50%, -50%)",
+    width: cardWidth
+  };
+
+  if (rect && isMobile) {
+    const spaceBelow = vh - (rect.top + rect.height);
+    if (spaceBelow >= 210) {
+      popoverStyle = {
+        top: rect.top + rect.height + 16,
+        left: 16,
+        width: cardWidth
+      };
+    } else {
+      popoverStyle = {
+        bottom: vh - rect.top + 18,
+        left: 16,
+        width: cardWidth
+      };
+    }
+  } else if (rect && vw >= 720) {
     const spaceRight = vw - (rect.left + rect.width);
     const spaceBelow = vh - (rect.top + rect.height);
     if (spaceRight >= cardWidth + 24) {
@@ -169,8 +262,8 @@ export function TourOverlay({ open, stepIndex, onStepChange, onComplete, onSkip,
   }
 
   return (
-    <div className="tour-overlay" role="dialog" aria-modal="true" aria-labelledby="tour-step-title">
-      <div className="tour-scrim" onClick={onSkip} />
+    <div className={`tour-overlay${isMobile ? " is-mobile-tour" : ""}`} role="dialog" aria-modal="true" aria-labelledby="tour-step-title">
+      <div className={`tour-scrim${rect ? " has-spotlight" : ""}`} onClick={onSkip} />
       {rect ? (
         <div
           className="tour-spotlight"
@@ -178,31 +271,40 @@ export function TourOverlay({ open, stepIndex, onStepChange, onComplete, onSkip,
             top: rect.top,
             left: rect.left,
             width: rect.width,
-            height: rect.height
+            height: rect.height,
+            borderRadius: isMobile ? (step.mobileRadius ?? 18) : undefined
           }}
         />
       ) : null}
       <article className="tour-card" style={popoverStyle}>
         <div className="tour-card-top">
-          <span className="tour-step-count">Step {stepIndex + 1} of {TOUR_STEPS.length}</span>
-          <button type="button" className="tour-skip-link" onClick={onSkip}>Skip tour</button>
+          <span className="tour-step-count">
+            {isMobile ? `${clampedIndex + 1} of ${steps.length}` : `Step ${clampedIndex + 1} of ${steps.length}`}
+          </span>
+          {!isMobile ? (
+            <button type="button" className="tour-skip-link" onClick={onSkip}>Skip tour</button>
+          ) : null}
         </div>
         <h3 id="tour-step-title">{step.title}</h3>
         <p>{step.body}</p>
         <div className="tour-card-footer">
-          <div className="tour-dots" aria-hidden="true">
-            {TOUR_STEPS.map((item, idx) => (
-              <span key={item.id} className={`tour-dot${idx === stepIndex ? " is-active" : idx < stepIndex ? " is-done" : ""}`} />
-            ))}
-          </div>
+          {isMobile ? (
+            <button type="button" className="tour-skip-link" onClick={onSkip}>Skip tour</button>
+          ) : (
+            <div className="tour-dots" aria-hidden="true">
+              {steps.map((item, idx) => (
+                <span key={item.id} className={`tour-dot${idx === clampedIndex ? " is-active" : idx < clampedIndex ? " is-done" : ""}`} />
+              ))}
+            </div>
+          )}
           <div className="tour-actions">
-            {!isFirst ? (
-              <button type="button" className="quiet-button" onClick={() => onStepChange(stepIndex - 1)}>Back</button>
+            {!isMobile && !isFirst ? (
+              <button type="button" className="quiet-button" onClick={() => onStepChange(clampedIndex - 1)}>Back</button>
             ) : null}
             <button
               type="button"
               className="primary-action"
-              onClick={() => (isLast ? onComplete() : onStepChange(stepIndex + 1))}
+              onClick={() => (isLast ? onComplete() : onStepChange(clampedIndex + 1))}
             >
               {isLast ? "Done" : "Next"}
             </button>
